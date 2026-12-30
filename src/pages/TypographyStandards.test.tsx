@@ -160,7 +160,7 @@ test("字体规范渲染：设置页、提供商表格与随笔/上下文弹窗�
     const notesBox = app.layout("id:notesDialog")!;
     const notesTitle = app.layout("id:notesDialogTitle")!;
     expect(notesTitle.y - notesBox.y).toBeGreaterThan(22);
-    expectType(app, "id:notesDialog >> text:（空）", 13, 20, 400);
+    expectType(app, "id:notesDialog >> text:还没有随笔。", 13, 20, 400);
     await app.press("id:notesCancel");
     await app.waitUntil(() => !app.shows("id:notesSave"));
 
@@ -172,7 +172,7 @@ test("字体规范渲染：设置页、提供商表格与随笔/上下文弹窗�
     await app.press("id:rail-about");
     await app.waitFor("id:aboutDialog");
     expectType(app, "id:aboutDialog >> text:关于", 24, 32, 400);
-    expectType(app, "id:aboutRow-产品 >> text:planar aviation", 13, 20, 400);
+    expectType(app, "id:aboutDialog >> text:Planar Aviation", 22, 28, 400);
     await app.press("id:aboutDialogClose");
     await app.waitUntil(() => !app.shows("id:aboutDialog"));
 

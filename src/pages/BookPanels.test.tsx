@@ -128,14 +128,21 @@ test("随笔弹窗：取消清空全部空白草稿、点✕关闭同样清空�
     const rawBook = JSON.parse(String(await readTextFile(seeded.bookFile)));
     expect(rawBook.notes).toBeUndefined();
 
-    // 原版 notes.js：打字实时写回 book.notes，所以写了一半点「取消」也保留非空草稿。
+    // 锚点跟随新草稿模型：草稿只在输入缓冲，点「取消」直接丢弃，不落盘也不进列表；重开输入框为空且无（空）条目。
     await app.press("id:writeNotesOpen");
     await app.waitFor("id:notesDialog");
     await app.type("id:notesDraftInput", "第二章伏笔");
     await app.press("id:notesCancel");
     await app.waitUntil(() => !app.shows("id:notesSave"));
+    await app.press("id:writeNotesOpen");
+    await app.waitFor("id:notesDialog");
+    expect(app.value("id:notesDraftInput")).toBe("");
+    expect(app.texts()).not.toContain("第二章伏笔");
+    expect(app.texts()).not.toContain("（空）");
+    await app.press("id:notesCancel");
+    await app.waitUntil(() => !app.shows("id:notesSave"));
     await pressRailTool(app, "rail-save");
-    await waitForDisk("取消时保留非空草稿", async () => (await readNotesOnDisk(seeded.notesFile)).length === 2);
+    await waitForDisk("取消不写入草稿", async () => (await readNotesOnDisk(seeded.notesFile)).length === 1);
 
     // 行内悬停编辑改字保存（锚点跟随新交互：点选原地展开不回填顶部草稿，编辑按钮进入行内编辑后写入原条目 id）。
     await app.press("id:writeNotesOpen");
@@ -153,7 +160,7 @@ test("随笔弹窗：取消清空全部空白草稿、点✕关闭同样清空�
     await waitForDisk("旧随笔更新落盘", async () => {
       const rows = await readNotesOnDisk(seeded.notesFile);
       const nonBlank = rows.filter((r) => String(r.text).trim() !== "");
-      return nonBlank.length === 2 && rows.some((r) => r.id === firstNotes[0].id && r.text === "主角其实怕黑（改）");
+      return nonBlank.length === 1 && rows.some((r) => r.id === firstNotes[0].id && r.text === "主角其实怕黑（改）");
     });
 
     // 保存顶部当前草稿：点条目原地展开内容且不占用草稿框；保存新草稿新增一条随笔且已有两条原样保留。
@@ -169,10 +176,9 @@ test("随笔弹窗：取消清空全部空白草稿、点✕关闭同样清空�
     await waitForDisk("保存当前草稿新增一条且原条目不变", async () => {
       const rows = await readNotesOnDisk(seeded.notesFile);
       const nonBlank = rows.filter((r) => String(r.text).trim() !== "");
-      return nonBlank.length === 3
+      return nonBlank.length === 2
         && rows.some((r) => r.text === "再改")
-        && rows.some((r) => r.id === firstNotes[0].id && r.text === "主角其实怕黑（改）")
-        && rows.some((r) => String(r.text) === "第二章伏笔");
+        && rows.some((r) => r.id === firstNotes[0].id && r.text === "主角其实怕黑（改）");
     });
 
     // ✕ / onClose 关闭路径：用取消以外的关闭方式（Escape 不可直接发 Dialog close 时验证取消钮已覆盖；

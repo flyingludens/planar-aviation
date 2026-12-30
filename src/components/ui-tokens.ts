@@ -613,6 +613,17 @@ export const BOARD_GLASS_EXIT_LIFT = -12;
 // ---- 卡片悬停渐变边框（钢蓝 → 浅粉静态渐变细边，线宽固定不随悬停变化） ----
 /** 夜间模式面板统一明确边框色（在黑底上清晰可辨，日间不使用）。 */
 export const DARK_PANEL_BORDER = "rgba(242,242,243,0.34)";
+/** 日间左侧栏工业图纸风：左缘窄斜向剖面线带与横向细分隔线（仅 isLightPalette 挂载，夜间不用）。 */
+export const RAIL_BLUEPRINT_HATCH_W = 18;
+export const RAIL_BLUEPRINT_SPEC_INK_LIGHT = "rgba(26,23,24,0.48)";
+export const RAIL_BLUEPRINT_SPEC_FONT = 11;
+export const RAIL_BLUEPRINT_HATCH_STEP = 7;
+
+export const RAIL_BLUEPRINT_HATCH_TOP = 44;
+export const RAIL_BLUEPRINT_PAPER_LIGHT = "rgba(26,23,24,0.03)";
+export const RAIL_BLUEPRINT_HATCH_LINE_LIGHT = "rgba(26,23,24,0.17)";
+export const RAIL_BLUEPRINT_RULE_LIGHT = "rgba(26,23,24,0.24)";
+export const RAIL_BLUEPRINT_BEND_R = 8;
 /** 独立原生窗口自带 12pt 连续曲率圆角遮罩，贴窗口最外缘的 1px 边框弧线会被裁掉外圈；内缩 2pt 并以 10pt 圆角同心绘制可完全避开。 */
 export const DIALOG_WINDOW_BORDER_INSET = 2;
 export const DIALOG_WINDOW_BORDER_RADIUS = 10;

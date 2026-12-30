@@ -183,13 +183,8 @@ export const saveError = (): string => saveErrorSignal();
 export const activeNoteDraftId = (): string => activeNoteDraftIdSignal();
 export const noteDraftText = (): string => noteDraftTextSignal();
 export function setNoteDraftText(text: string): void {
+  // 草稿只留在输入缓冲信号，未点「保存」前不写入已保存列表。
   noteDraftTextSignal.set(text);
-  const id = activeNoteDraftIdSignal();
-  if (id === "") return;
-  const current = bookSignal();
-  if (current === null) return;
-  const notes = (Array.isArray(current.notes) ? current.notes : []).map((n: any) => (n.id === id ? { ...n, text } : n));
-  updateBook({ ...current, notes });
 }
 export function pickNoteDraft(id: string): void {
   activeNoteDraftIdSignal.set(id);
@@ -197,11 +192,8 @@ export function pickNoteDraft(id: string): void {
   noteDraftTextSignal.set(String(hit?.text ?? ""));
 }
 export function beginNoteDraft(): void {
-  const current = bookSignal();
-  const id = `note-${Date.now()}-${Math.random().toString(36).slice(2, 10).padEnd(8, "0")}`;
-  const notes = current === null || !Array.isArray(current.notes) ? [] : current.notes;
-  if (current !== null) updateBook({ ...current, notes: [{ id, text: "", at: Date.now() }, ...notes] });
-  activeNoteDraftIdSignal.set(id);
+  // 打开随笔只重置草稿输入缓冲，不再预先往已保存列表插入空白条目。
+  activeNoteDraftIdSignal.set("");
   noteDraftTextSignal.set("");
 }
 export const book = (): any | null => bookSignal();

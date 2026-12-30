@@ -51,7 +51,7 @@ export function createWebSearch({ fetchImpl = fetch, timeoutMs = SEARCH_TIMEOUT_
         : globalThis.setTimeout(() => controller.abort(), timeoutMs)
       try {
         const response = await fetchImpl(url, {
-          headers: { accept: 'text/html', 'user-agent': 'Mozilla/5.0 (compatible; planar-aerial)' },
+          headers: { accept: 'text/html', 'user-agent': 'Mozilla/5.0 (compatible; planar-aviation)' },
           signal: signal ?? controller.signal,
         })
         if (!response.ok) throw new Error(`search endpoint returned HTTP ${response.status}`)

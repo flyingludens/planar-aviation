@@ -140,7 +140,8 @@ function WindowContent(props: {
           top: DIALOG_WINDOW_BORDER_INSET,
           right: DIALOG_WINDOW_BORDER_INSET,
           bottom: DIALOG_WINDOW_BORDER_INSET,
-          borderWidth: 1,
+          // 日间原生窗口已沿圆角遮罩画好唯一细框线，内叠 1px 框会形成双圈；深色原生线太淡，保留内缩单框线。
+          borderWidth: isLightPalette() ? 0 : 1,
           borderColor: isLightPalette() ? BORDER_EDGE : DARK_PANEL_BORDER,
           borderRadius: DIALOG_WINDOW_BORDER_RADIUS,
           pointerEvents: "none",

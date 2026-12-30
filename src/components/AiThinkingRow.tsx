@@ -22,7 +22,7 @@ export const CHAT_THINKING_LABELS = ["在想下一句", "正在读你写到这�
 export const CRITIQUE_THINKING_LABELS = ["在挑这一节的文法毛病", "看句子断得对不对", "在写总评"];
 export const REVIEW_THINKING_LABELS = ["在这一节里找问题", "看标点和断句", "快看完了"];
 
-const SPINNER_ARC_URI = `data:image/svg+xml;utf8,${encodeURIComponent(
+const spinnerArcUri = (): string => `data:image/svg+xml;utf8,${encodeURIComponent(
   `<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 12 12"><circle cx="6" cy="6" r="5.25" fill="none" stroke="rgba(195,39,43,0.4)" stroke-width="1.5"/><path d="M6 0.75 A5.25 5.25 0 0 1 11.25 6" fill="none" stroke="${ACCENT}" stroke-width="1.5" stroke-linecap="round"/></svg>`,
 )}`;
 
@@ -36,7 +36,7 @@ function SpinningMark(): JSX.Element {
   cleanup(() => loop.stop());
   return (
     <View style={{ width: THINKING_SPINNER_SIZE, height: THINKING_SPINNER_SIZE, flexShrink: 0, pointerEvents: "none" }}>
-      <Image accessibilityElementsHidden src={SPINNER_ARC_URI} style={{ width: THINKING_SPINNER_SIZE, height: THINKING_SPINNER_SIZE, transform: [{ rotate: angle.mul(360) }] }} />
+      <Image accessibilityElementsHidden src={spinnerArcUri()} style={{ width: THINKING_SPINNER_SIZE, height: THINKING_SPINNER_SIZE, transform: [{ rotate: angle.mul(360) }] }} />
     </View>
   );
 }

@@ -3,7 +3,7 @@ import { expect, open, test } from "nsh/test";
 import { join } from "path";
 import { randomUUID } from "crypto";
 import { createBook, readBook, writeBook } from "../data/store.js";
-import { ensureDir, removePath } from "../data/io.js";
+import { ensureDir, isDirectory, listDir, readTextFile, removePath } from "../data/io.js";
 import { applyUiPalette } from "../components/ui-tokens";
 import { settingsPanelToggleIconUri } from "./SettingsPage";
 
@@ -212,7 +212,7 @@ test("夜间模式不沾染日间彩色边框与玻璃环：三处保留原生�
 });
 
 
-test("独立弹窗（导出书籍）外框：深色有清晰连续圆角边框与背景区分，日间也有细线边框", async () => {
+test("独立弹窗（导出书籍）外框：深色保留清晰内缩圆角边框，日间不叠内框避免双圈", async () => {
   const home = join("/tmp", "nsh-dialog-border-" + randomUUID());
   try {
     const folder = await seedPolishBook(home);
@@ -254,9 +254,66 @@ test("独立弹窗（导出书籍）外框：深色有清晰连续圆角边框�
     if (!app.shows("id:rail-export")) await app.press("id:writeRailToggle");
     await app.press("id:rail-export");
     await app.waitFor("id:exportDialog");
+    // 日间原生窗口自带沿圆角的单条细框线，内框覆盖层线宽必须为 0，防止双圈边。
     const lightFrame = app.viewStyle("id:exportDialogWindowBorder")!;
-    expect(lightFrame.borderWidths).toEqual([1, 1, 1, 1]);
-    expect(lightFrame.borderColors!.every((c) => !c.endsWith("00"))).toBe(true);
+    for (const w of lightFrame.borderWidths ?? [0, 0, 0, 0]) expect(w).toBe(0);
+  } finally {
+    await removePath(home, { recursive: true, force: true });
+  }
+});
+
+test("文字颜色深浅自适应：关于页四行文字在深色为浅色高对比、切日间后为深墨色高对比（非冻结白字）", async () => {
+  const maxChannel = (color: string): number => {
+    const c = String(color || "").trim();
+    if (c.startsWith("#")) {
+      const hex = c.length === 4 ? c[1] + c[1] + c[2] + c[2] + c[3] + c[3] : c.slice(1, 7);
+      return Math.max(parseInt(hex.slice(0, 2), 16), parseInt(hex.slice(2, 4), 16), parseInt(hex.slice(4, 6), 16));
+    }
+    const nums = c.match(/[0-9.]+/g) ?? [];
+    return nums.length >= 3 ? Math.max(Number(nums[0]), Number(nums[1]), Number(nums[2])) : 0;
+  };
+  const selectors = [
+    "id:aboutDialog >> text:Planar Aviation",
+    "id:aboutDialog >> text:版本 0.1.0",
+    "id:aboutDialog >> text:MIT + NO CLAUDE（MITNC-1.0）",
+    "id:aboutDialog >> text:© " + new Date().getFullYear() + " flyingludens",
+  ];
+  const home = join("/tmp", "nsh-about-contrast-" + randomUUID());
+  try {
+    const folder = await seedPolishBook(home);
+    const app = await open("../../App.tsx", {
+      width: 1280, height: 860, platform: "macos",
+      storage: { "dsh.storywriting.welcomeSeen": "1", "dsh.storywriting.appearance": "dark" },
+      modules: { os: { homedir: home } },
+    });
+    await app.waitFor("id:shelfPage");
+    await app.press("id:shelfBook-" + folder);
+    await app.waitFor("id:writeEditor");
+    if (!app.shows("id:rail-about")) await app.press("id:writeRailToggle");
+    await app.press("id:rail-about");
+    await app.waitFor("id:aboutDialog");
+    for (const sel of selectors) {
+      const col = app.spanStyle(sel).color;
+      expect({ sel, color: col, ok: maxChannel(col) >= 200 }).toEqual({ sel, color: col, ok: true });
+    }
+    await app.press("id:aboutDialogClose");
+    await app.waitUntil(() => !app.shows("id:aboutDialog"));
+
+    await openSettingsDialog(app);
+    await app.press("id:settingsNav-general");
+    await app.waitFor("id:appearanceModeLight");
+    await app.press("id:appearanceModeLight");
+    await app.waitUntil(() => app.viewStyle("id:app")?.backgroundColor?.toLowerCase() === "#fafafaff");
+    await app.press("id:settingsLayoutClose");
+    await app.waitUntil(() => !app.shows("id:settingsLayoutClose"));
+
+    if (!app.shows("id:rail-about")) await app.press("id:writeRailToggle");
+    await app.press("id:rail-about");
+    await app.waitFor("id:aboutDialog");
+    for (const sel of selectors) {
+      const col = app.spanStyle(sel).color;
+      expect({ sel, color: col, ok: maxChannel(col) <= 80 }).toEqual({ sel, color: col, ok: true });
+    }
   } finally {
     await removePath(home, { recursive: true, force: true });
   }

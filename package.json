@@ -5,7 +5,7 @@
   "description": "独立 NSH 小说写作应用（planar aviation）",
   "license": "SEE LICENSE IN LICENSE",
   "scripts": {
-    "check": "nsh check",
+    "check": "nsh check && node scripts/check-palette-tokens.mjs",
     "build": "nsh build",
     "test": "nsh test"
   }

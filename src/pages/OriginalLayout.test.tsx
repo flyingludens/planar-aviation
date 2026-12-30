@@ -331,14 +331,30 @@ test("目录抽屉：底部严格 9 行工具顺序（含设置）与禁用规�
     await app.press("id:rail-save");
     await app.waitUntil(() => app.texts().some((t: string) => t.includes("已保存")));
 
-    // 关于弹窗：8 钮最后一项，点它开关于弹窗（6 行 label/value）并关闭目录抽屉。
+    // 关于弹窗：居中 logo + 产品名称/版本/协议名/版权名四行，纵向顺序与居中位置正确，无旧标签或旧协议信息。
     await app.press("id:rail-about");
     await app.waitFor("id:aboutDialog");
     expect(app.shows("id:railDrawerBody")).toBe(true);
-    expect(app.texts()).toContain("产品");
-    expect(app.texts()).toContain("planar aviation");
-    expect(app.texts()).toContain("flyingludens");
-    expect(app.texts()).toContain("MIT");
+    const orderIds = ["aboutLogo", "aboutProductName", "aboutVersion", "aboutLicense", "aboutCopyright"];
+    for (const id of orderIds) expect(app.shows("id:" + id)).toBe(true);
+    for (let i = 1; i < orderIds.length; i++) {
+      expect(app.layout("id:" + orderIds[i])!.y).toBeGreaterThan(app.layout("id:" + orderIds[i - 1])!.y);
+    }
+    const dlgBox = app.layout("id:aboutDialog")!;
+    const logoBox = app.layout("id:aboutLogo")!;
+    expect(logoBox.width).toBe(96);
+    expect(logoBox.height).toBe(96);
+    expect(Math.abs((logoBox.x + logoBox.width / 2) - (dlgBox.x + dlgBox.width / 2))).toBeLessThan(2);
+    const prodBox = app.layout("id:aboutProductName")!;
+    expect(Math.abs((prodBox.x + prodBox.width / 2) - (dlgBox.x + dlgBox.width / 2))).toBeLessThan(2);
+    expect(app.texts()).toContain("Planar Aviation");
+    expect(app.texts()).not.toContain("planar aviation");
+    expect(app.texts()).toContain("版本 0.1.0");
+    expect(app.texts()).toContain("MIT + NO CLAUDE（MITNC-1.0）");
+    expect(app.texts()).toContain("© 2026 flyingludens");
+    expect(app.texts()).not.toContain("产品");
+    expect(app.texts()).not.toContain("github.com/flyingludens/planar-aerial");
+    expect(app.texts()).not.toContain("MIT");
     await app.press("id:aboutDialogClose");
     await app.waitUntil(() => !app.shows("id:aboutDialog"));
   } finally {

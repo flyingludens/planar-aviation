@@ -33,8 +33,6 @@ function parseRgba(color: string): ParsedColor {
   return { r: Number(m[1]), g: Number(m[2]), b: Number(m[3]), a: m[4] === undefined ? 1 : Number(m[4]) };
 }
 
-const BRIGHT = parseRgba(CANVAS_DOT_BRIGHT);
-
 function buildGlowPatchSvg(px: number, py: number, originX: number, originY: number): string {
   const left = Math.round(px) - PATCH_HALF;
   const top = Math.round(py) - PATCH_HALF;
@@ -43,6 +41,7 @@ function buildGlowPatchSvg(px: number, py: number, originX: number, originY: num
   const lastCol = Math.floor((px + CANVAS_GLOW_RADIUS - originX) / CANVAS_GRID);
   const firstRow = Math.ceil((py - CANVAS_GLOW_RADIUS - originY) / CANVAS_GRID);
   const lastRow = Math.floor((py + CANVAS_GLOW_RADIUS - originY) / CANVAS_GRID);
+  const bright = parseRgba(CANVAS_DOT_BRIGHT);
   const circles: string[] = [];
   for (let row = firstRow; row <= lastRow; row += 1) {
     for (let col = firstCol; col <= lastCol; col += 1) {
@@ -50,9 +49,9 @@ function buildGlowPatchSvg(px: number, py: number, originX: number, originY: num
       const gy = originY + row * CANVAS_GRID;
       const dist = Math.hypot(gx - px, gy - py);
       if (dist >= CANVAS_GLOW_RADIUS) continue;
-      const alpha = BRIGHT.a * (1 - dist / CANVAS_GLOW_RADIUS);
+      const alpha = bright.a * (1 - dist / CANVAS_GLOW_RADIUS);
       circles.push(
-        `<circle cx="${(gx - left).toFixed(2)}" cy="${(gy - top).toFixed(2)}" r="${CANVAS_DOT_RADIUS}" fill="rgba(${BRIGHT.r},${BRIGHT.g},${BRIGHT.b},${alpha.toFixed(4)})"/>`,
+        `<circle cx="${(gx - left).toFixed(2)}" cy="${(gy - top).toFixed(2)}" r="${CANVAS_DOT_RADIUS}" fill="rgba(${bright.r},${bright.g},${bright.b},${alpha.toFixed(4)})"/>`,
       );
     }
   }

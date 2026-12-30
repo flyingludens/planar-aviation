@@ -1,24 +1,42 @@
 /**
- * 随笔弹窗：顶部新随笔捕获框 + 固定约 4 条高度的列表视口（少条收缩不留空白，多条内部滚动）。
- * 点击条目原地展开完整内容（共享 ExpandReveal 展开动效，不回填顶部草稿）；悬停条目显示编辑与删除按钮。
+ * 随笔弹窗：顶部新随笔捕获框（保存才写入列表）+ 固定 4 条高度的列表视口。
+ * 点击条目在原槽位平滑过渡卡片高度并交叉切换紧凑/展开两套布局（展开与收起均有动效），
+ * 展开卡正文阅读区加大、按钮区固定在展开区域下方；紧凑态悬停显示编辑与删除。
  */
 import type { JSX } from "nsh";
-import { Scroll, Text, View, effect, signal } from "nsh";
+import { Scroll, Text, View, cleanup, effect, reduceMotion, signal, untracked } from "nsh";
 import { FdButton } from "fang-material-style-nsh";
 import { AppInput } from "./app-input";
 import { TitlelessWindow } from "./TitlelessWindow";
-import { ExpandReveal } from "../../ui/ExpandReveal";
-import { activeNoteDraftId, book, closePanelIf, noteDraftText, setNoteDraftText, updateNotes, panel } from "../store";
-import { FILL_HOVER, FILL_SELECTED, FONT_MD, FONT_SM, INK_PRIMARY, INK_TERTIARY, LH_MD, LH_SM, SPACE_3, UI_FONT } from "./ui-tokens";
+import { book, closePanelIf, noteDraftText, setNoteDraftText, updateNotes, panel } from "../store";
+import { FILL_SELECTED, FONT_MD, FONT_SM, INK_PRIMARY, INK_TERTIARY, LH_MD, LH_SM, SPACE_3, UI_FONT } from "./ui-tokens";
 
 export const NOTE_ROW_H = 52;
 export const NOTE_MAX_VISIBLE_ROWS = 4;
+export const NOTE_EXPAND_MS = 220;
+export const NOTE_EXPANDED_BODY_MIN_H = 104;
 
 const WINDOW_HEADER_H = 80;
 const CONTENT_PT = 12;
 const CONTENT_PB = 24;
 const INPUT_H = 56;
 const FOOTER_H = 36;
+const EXPANDED_MIN_CARD_H = 212; // 14(上内距) + 24(meta) + 12(距) + 104(正文最小高) + 12(距) + 34(底部按钮栏) + 12(下内距) = 212
+
+/** 卡片高度缓动插值（easeOutCubic）：elapsedMs∈[0,duration] 单调从 fromH 过渡到 toH。 */
+export function noteCardHeightAt(fromH: number, toH: number, elapsedMs: number, durationMs: number = NOTE_EXPAND_MS): number {
+  const p = Math.max(0, Math.min(1, elapsedMs / durationMs));
+  return fromH + (toH - fromH) * (1 - Math.pow(1 - p, 3));
+}
+
+/** 交叉过渡内容透明度：切换布局时前 35% 淡到 0，中点换布局后在 35%~90% 淡回 1；不切换布局时恒为 1。 */
+export function noteCardOpacityAt(elapsedMs: number, needSwap: boolean, durationMs: number = NOTE_EXPAND_MS): number {
+  if (!needSwap) return 1;
+  const p = Math.max(0, Math.min(1, elapsedMs / durationMs));
+  if (p < 0.35) return Math.max(0, 1 - p / 0.35);
+  if (p >= 0.9) return 1;
+  return (p - 0.35) / 0.55;
+}
 
 const firstLine = (text: string): string => {
   const head = String(text ?? "").split("\n")[0].trim();
@@ -33,8 +51,198 @@ const timeOf = (at: number): string => {
   return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate()) + " " + pad2(d.getHours()) + ":" + pad2(d.getMinutes());
 };
 
+interface NoteCardItemProps {
+  id: string;
+  text: () => string;
+  at: () => number;
+  isOpen: () => boolean;
+  isEditing: () => boolean;
+  hovered: () => boolean;
+  editDraft: () => string;
+  onHoverChange: (hovering: boolean) => void;
+  onToggle: () => void;
+  onStartEdit: () => void;
+  onChangeEditDraft: (value: string) => void;
+  onCommitEdit: () => void;
+  onCancelEdit: () => void;
+  onRemove: () => void;
+}
+
+/**
+ * 单张随笔卡：外层高度用逐帧插值（GPUI 不支持 transitionProperty:height），内层内容交叉淡入淡出并在中点换布局分支。
+ * 展开和收起两个方向都有高度与透明度过渡；两支互斥挂载，任何时刻都不会出现双份首行或双份 testID。
+ */
+function NoteCardItem(props: NoteCardItemProps): JSX.Element {
+  const initialOpen = untracked(() => props.isOpen());
+  const mode = signal<"compact" | "expanded">(initialOpen ? "expanded" : "compact");
+  const cardH = signal(initialOpen ? EXPANDED_MIN_CARD_H : NOTE_ROW_H);
+  const contentOpacity = signal(1);
+  const naturalH = signal(0);
+  let timer: ReturnType<typeof setInterval> | null = null;
+
+  const stopTimer = (): void => {
+    if (timer !== null) {
+      clearInterval(timer);
+      timer = null;
+    }
+  };
+  cleanup(stopTimer);
+
+  const targetHeight = (measured: number, open: boolean): number => {
+    if (!open) return NOTE_ROW_H;
+    return Math.max(EXPANDED_MIN_CARD_H, measured > 0 ? measured : 0);
+  };
+
+  effect(() => {
+    const open = props.isOpen();
+    const measured = naturalH();
+    untracked(() => {
+      stopTimer();
+      const toH = targetHeight(measured, open);
+      const targetMode: "compact" | "expanded" = open ? "expanded" : "compact";
+      if (reduceMotion()) {
+        mode.set(targetMode);
+        cardH.set(toH);
+        contentOpacity.set(1);
+        return;
+      }
+      const fromH = cardH();
+      const startMode = mode();
+      const needSwap = startMode !== targetMode;
+      if (!needSwap && Math.abs(fromH - toH) < 0.5) {
+        cardH.set(toH);
+        contentOpacity.set(1);
+        return;
+      }
+      let swapped = !needSwap;
+      const startedAt = Date.now();
+      const tick = (): void => {
+        const elapsed = Date.now() - startedAt;
+        const p = Math.min(1, elapsed / NOTE_EXPAND_MS);
+        cardH.set(noteCardHeightAt(fromH, toH, elapsed));
+        if (!swapped && p >= 0.35) {
+          swapped = true;
+          mode.set(targetMode);
+        }
+        contentOpacity.set(noteCardOpacityAt(elapsed, needSwap));
+        if (p >= 1) {
+          stopTimer();
+          if (!swapped) mode.set(targetMode);
+          cardH.set(toH);
+          contentOpacity.set(1);
+        }
+      };
+      timer = setInterval(tick, 16);
+      tick();
+    });
+  });
+
+  return (
+    <View
+      testID={"noteItem-" + props.id}
+      onMouseEnter={() => props.onHoverChange(true)}
+      onMouseLeave={() => props.onHoverChange(false)}
+      style={{
+        borderRadius: 10,
+        backgroundColor: props.isOpen() ? FILL_SELECTED : "transparent",
+        transitionProperty: "colors",
+        transitionDuration: NOTE_EXPAND_MS,
+        flexDirection: "column",
+        flexShrink: 0,
+        width: "100%",
+        height: cardH(),
+        overflow: "hidden",
+      }}
+    >
+      <View
+        testID={"noteExpand-" + props.id}
+        onLayout={(e) => {
+          const h = e.bounds.size.height;
+          if (h > 0 && Math.abs(naturalH() - h) > 0.5) naturalH.set(h);
+        }}
+        style={{ width: "100%", flexShrink: 0, opacity: contentOpacity() }}
+      >
+        <If when={mode() === "compact"}>
+          <View style={{ flexDirection: "row", alignItems: "center", height: NOTE_ROW_H, flexShrink: 0, minWidth: 0 }}>
+            <View
+              testID={"noteRow-" + props.id}
+              role="button"
+              accessibilityLabel={firstLine(props.text())}
+              onPress={() => props.onToggle()}
+              style={{ flex: 1, minWidth: 0, height: NOTE_ROW_H, paddingLeft: 12, paddingRight: 8, justifyContent: "center", gap: 2 }}
+            >
+              <Text testID={"noteTitle-" + props.id} style={{ fontFamily: UI_FONT, numberOfLines: 1, fontSize: FONT_MD, lineHeight: LH_MD, fontWeight: 400, color: INK_PRIMARY }}>
+                {firstLine(props.text())}
+              </Text>
+              <View testID={"noteAt-" + props.id}>
+                <Text testID={"noteTime-" + props.id} style={{ fontFamily: UI_FONT, fontSize: FONT_SM, lineHeight: LH_SM, fontWeight: 400, color: INK_TERTIARY }}>
+                  {timeOf(props.at())}
+                </Text>
+              </View>
+            </View>
+            <If when={props.hovered()}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 4, paddingRight: 8, flexShrink: 0 }}>
+                <FdButton variant="text" compact testID={"noteEdit-" + props.id} onPress={() => props.onStartEdit()}>编辑</FdButton>
+                <FdButton variant="text" compact testID={"noteDelete-" + props.id} onPress={() => props.onRemove()}>删除</FdButton>
+              </View>
+            </If>
+          </View>
+        </If>
+        <If when={mode() === "expanded"}>
+          <View testID={"noteExpandedCard-" + props.id} style={{ flexDirection: "column", paddingTop: 14, paddingLeft: 16, paddingRight: 16, paddingBottom: 12, gap: 12, width: "100%" }}>
+            {/* 顶部仅放时间与点击收起区，保持干净 */}
+            <View style={{ flexDirection: "row", alignItems: "center", height: 24, minWidth: 0 }}>
+              <View
+                testID={"noteRow-" + props.id}
+                role="button"
+                accessibilityLabel={firstLine(props.text())}
+                onPress={() => props.onToggle()}
+                style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", height: 24 }}
+              >
+                <Text testID={"noteTime-" + props.id} style={{ fontFamily: UI_FONT, fontSize: FONT_SM, lineHeight: LH_SM, fontWeight: 400, color: INK_TERTIARY }}>
+                  {timeOf(props.at())}
+                </Text>
+              </View>
+            </View>
+            {/* 加大正文阅读区（最小 104px 高） */}
+            <View testID={"noteBodyArea-" + props.id} style={{ width: "100%", minHeight: NOTE_EXPANDED_BODY_MIN_H, flexShrink: 0, flexDirection: "column" }}>
+              <If when={!props.isEditing()}>
+                <Text testID={"noteFullText-" + props.id} style={{ fontFamily: UI_FONT, fontSize: FONT_MD, lineHeight: 22, fontWeight: 400, color: INK_PRIMARY, width: "100%" }}>
+                  {props.text()}
+                </Text>
+              </If>
+              <If when={props.isEditing()}>
+                <AppInput
+                  testID={"noteEditInput-" + props.id}
+                  multiline
+                  variant="outlined"
+                  value={props.editDraft()}
+                  onChange={({ value }) => props.onChangeEditDraft(value)}
+                  accessibilityLabel="编辑随笔内容"
+                />
+              </If>
+            </View>
+            {/* 按钮区固定在展开区域下方 */}
+            <View testID={"noteActionsBar-" + props.id} style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 8, height: 34, width: "100%", flexShrink: 0 }}>
+              <If when={!props.isEditing()}>
+                <FdButton variant="text" compact testID={"noteCollapseBtn-" + props.id} onPress={() => props.onToggle()}>收起</FdButton>
+                <FdButton variant="text" compact testID={"noteEdit-" + props.id} onPress={() => props.onStartEdit()}>编辑</FdButton>
+                <FdButton variant="text" compact testID={"noteDelete-" + props.id} onPress={() => props.onRemove()}>删除</FdButton>
+              </If>
+              <If when={props.isEditing()}>
+                <FdButton variant="text" compact testID={"noteEditCancel-" + props.id} onPress={() => props.onCancelEdit()}>取消</FdButton>
+                <FdButton variant="filled" compact testID={"noteEditDone-" + props.id} disabled={props.editDraft().trim() === ""} onPress={() => props.onCommitEdit()}>完成</FdButton>
+              </If>
+            </View>
+          </View>
+        </If>
+      </View>
+    </View>
+  );
+}
+
 export function NotesDialog(): JSX.Element {
-  const ordered = (): any[] => [...(book()?.notes ?? [])].sort((a, b) => (Number(b.at) || 0) - (Number(a.at) || 0));
+  const ordered = (): any[] => [...(book()?.notes ?? [])].filter((n) => String(n.text ?? "").trim() !== "").sort((a, b) => (Number(b.at) || 0) - (Number(a.at) || 0));
 
   const expandedId = signal("");
   const hoveredId = signal("");
@@ -48,30 +256,32 @@ export function NotesDialog(): JSX.Element {
       expandedId.set("");
       editingId.set("");
       hoveredId.set("");
+      setNoteDraftText("");
+      const notes = book()?.notes ?? [];
+      const clean = notes.filter((n: any) => String(n.text ?? "").trim() !== "");
+      if (clean.length !== notes.length) updateNotes(clean);
     }
     wasOpen = isOpen;
   });
 
   const close = (): void => {
-    const notes = book()?.notes ?? [];
-    const kept = notes.filter((note: any) => String(note.text ?? "").trim() !== "");
-    if (kept.length !== notes.length) updateNotes(kept);
+    setNoteDraftText("");
     closePanelIf("notes");
   };
 
   const save = (): void => {
     if (!canSave()) return;
-    setNoteDraftText(noteDraftText());
+    const item = { id: "note-" + Date.now() + "-" + Math.random().toString(36).slice(2, 10).padEnd(8, "0"), text: noteDraftText(), at: Date.now() };
+    updateNotes([item, ...(book()?.notes ?? [])]);
+    setNoteDraftText("");
     closePanelIf("notes");
   };
 
-  const draftNote = (): any | undefined => (book()?.notes ?? []).find((note: any) => note.id === activeNoteDraftId());
-  const title = (): string => Number.isFinite(draftNote()?.at) ? timeOf(Number(draftNote()!.at)) : "随笔";
+  const title = (): string => "随笔";
   const canSave = (): boolean => noteDraftText().trim() !== "";
 
-  const visibleRows = (): number => Math.min(NOTE_MAX_VISIBLE_ROWS, Math.max(1, ordered().length));
-  const listViewportH = (): number => visibleRows() * NOTE_ROW_H;
-  // 与 TitlelessWindow 的标题高与正文上下内距严格对齐：窗口总高刚好包住捕获框 + 列表视口 + 底部按钮，无多余空白。
+  // 视口始终保留至少 4 个条目的高度（不随条目少收缩），超过 4 条时内部滚动。
+  const listViewportH = (): number => NOTE_MAX_VISIBLE_ROWS * NOTE_ROW_H;
   const dialogHeight = (): number => {
     const innerH = contentStackH() > 0 ? contentStackH() : (INPUT_H + SPACE_3 + listViewportH() + SPACE_3 + FOOTER_H);
     return WINDOW_HEADER_H + CONTENT_PT + CONTENT_PB + innerH;
@@ -101,7 +311,6 @@ export function NotesDialog(): JSX.Element {
     updateNotes((book()?.notes ?? []).filter((n: any) => String(n.id) !== id));
     if (expandedId() === id) expandedId.set("");
     if (editingId() === id) editingId.set("");
-    if (activeNoteDraftId() === id) setNoteDraftText("");
   };
 
   return (
@@ -116,7 +325,7 @@ export function NotesDialog(): JSX.Element {
       scroll={false}
       onClose={close}
     >
-            <View testID="notesCapture" style={{ width: "100%", flexShrink: 0, flexDirection: "column" }}>
+      <View testID="notesCapture" style={{ width: "100%", flexShrink: 0, flexDirection: "column" }}>
         <View
           testID="notesContentStack"
           onLayout={(e) => {
@@ -125,104 +334,56 @@ export function NotesDialog(): JSX.Element {
           }}
           style={{ width: "100%", flexDirection: "column", gap: SPACE_3, flexShrink: 0 }}
         >
-        <View style={{ height: INPUT_H, width: "100%", flexShrink: 0 }}>
-          <AppInput
-            testID="notesDraftInput"
-            multiline
-            autoFocus
-            value={noteDraftText()}
-            onChange={({ value }) => setNoteDraftText(value)}
-            placeholder="记下这一刻的灵感…"
-            accessibilityLabel="记下这一刻的灵感…"
-          />
-        </View>
-        <View
-          testID="notesListViewport"
-          style={{ maxHeight: listViewportH(), width: "100%", flexShrink: 0, flexDirection: "column", minHeight: 0 }}
-        >
-          <If when={ordered().length === 0}>
-            <Text testID="notesEmptyText" style={{ paddingTop: 8, paddingLeft: 12, fontFamily: UI_FONT, fontSize: FONT_MD, lineHeight: LH_MD, color: INK_TERTIARY }}>还没有随笔。</Text>
-          </If>
-          <If when={ordered().length > 0}>
-            <Scroll style={{ width: "100%", maxHeight: listViewportH(), flexGrow: 0, flexShrink: 0 }}>
-              <View style={{ flexDirection: "column", width: "100%" }}>
-                <Each of={ordered()} key={(item: any) => String(item.id)}>
-                  {(item: any) => {
-                    const id = String(item().id);
-                    const isOpen = (): boolean => expandedId() === id || editingId() === id;
-                    return (
-                      <View
-                        testID={"noteItem-" + id}
-                        onMouseEnter={() => hoveredId.set(id)}
-                        onMouseLeave={() => hoveredId.set("")}
-                        style={{
-                          borderRadius: 8,
-                          backgroundColor: activeNoteDraftId() === id ? FILL_SELECTED : (isOpen() ? FILL_HOVER : "transparent"),
-                          flexDirection: "column",
-                          flexShrink: 0,
-                          width: "100%",
-                        }}
-                      >
-                        <View style={{ flexDirection: "row", alignItems: "center", height: NOTE_ROW_H, flexShrink: 0, minWidth: 0 }}>
-                          <View
-                            testID={"noteRow-" + id}
-                            role="button"
-                            accessibilityLabel={firstLine(String(item().text ?? ""))}
-                            onPress={() => toggleExpand(id)}
-                            style={{ flex: 1, minWidth: 0, height: NOTE_ROW_H, paddingLeft: 12, paddingRight: 8, justifyContent: "center", gap: 2 }}
-                          >
-                            <Text testID={"noteTitle-" + id} style={{ fontFamily: UI_FONT, numberOfLines: 1, fontSize: FONT_MD, lineHeight: LH_MD, fontWeight: 400, color: INK_PRIMARY }}>
-                              {firstLine(String(item().text ?? ""))}
-                            </Text>
-                            <View testID={"noteAt-" + id}>
-                              <Text testID={"noteTime-" + id} style={{ fontFamily: UI_FONT, fontSize: FONT_SM, lineHeight: LH_SM, color: INK_TERTIARY }}>
-                                {timeOf(Number(item().at))}
-                              </Text>
-                            </View>
-                          </View>
-                          <If when={hoveredId() === id}>
-                            <View style={{ flexDirection: "row", alignItems: "center", gap: 4, paddingRight: 8, flexShrink: 0 }}>
-                              <FdButton variant="text" compact testID={"noteEdit-" + id} onPress={() => startEdit(id)}>编辑</FdButton>
-                              <FdButton variant="text" compact testID={"noteDelete-" + id} onPress={() => removeNote(id)}>删除</FdButton>
-                            </View>
-                          </If>
-                        </View>
-                        <If when={isOpen()}>
-                          <ExpandReveal testID={"noteExpand-" + id}>
-                            <View style={{ paddingLeft: 12, paddingRight: 12, paddingBottom: 10, flexDirection: "column" }}>
-                              <If when={editingId() !== id}>
-                                <Text testID={"noteFullText-" + id} style={{ fontFamily: UI_FONT, fontSize: FONT_MD, lineHeight: LH_MD, color: INK_PRIMARY }}>
-                                  {String(item().text ?? "")}
-                                </Text>
-                              </If>
-                              <If when={editingId() === id}>
-                                <AppInput
-                                  testID={"noteEditInput-" + id}
-                                  multiline
-                                  value={editDraft()}
-                                  onChange={({ value }) => editDraft.set(value)}
-                                  accessibilityLabel="编辑随笔内容"
-                                />
-                                <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8, marginTop: 8 }}>
-                                  <FdButton variant="text" compact testID={"noteEditCancel-" + id} onPress={() => editingId.set("")}>取消</FdButton>
-                                  <FdButton variant="filled" compact testID={"noteEditDone-" + id} disabled={editDraft().trim() === ""} onPress={() => commitEdit(id)}>完成</FdButton>
-                                </View>
-                              </If>
-                            </View>
-                          </ExpandReveal>
-                        </If>
-                      </View>
-                    );
-                  }}
-                </Each>
-              </View>
-            </Scroll>
-          </If>
-        </View>
-        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", height: FOOTER_H, flexShrink: 0, gap: SPACE_3 }}>
-          <FdButton testID="notesCancel" variant="text" onPress={close}>取消</FdButton>
-          <FdButton testID="notesSave" variant="filled" disabled={!canSave()} onPress={save}>保存</FdButton>
-        </View>
+          <View style={{ height: INPUT_H, width: "100%", flexShrink: 0 }}>
+            <AppInput
+              testID="notesDraftInput"
+              multiline
+              variant="outlined"
+              autoFocus
+              value={noteDraftText()}
+              onChange={({ value }) => setNoteDraftText(value)}
+              placeholder="记下这一刻的灵感…"
+              accessibilityLabel="记下这一刻的灵感…"
+            />
+          </View>
+          <View
+            testID="notesListViewport"
+            style={{ height: listViewportH(), minHeight: listViewportH(), width: "100%", flexShrink: 0, flexDirection: "column" }}
+          >
+            <If when={ordered().length === 0}>
+              <Text testID="notesEmptyText" style={{ paddingTop: 8, paddingLeft: 12, fontFamily: UI_FONT, fontSize: FONT_MD, lineHeight: LH_MD, fontWeight: 400, color: INK_TERTIARY }}>还没有随笔。</Text>
+            </If>
+            <If when={ordered().length > 0}>
+              <Scroll style={{ width: "100%", height: listViewportH(), flexGrow: 0, flexShrink: 0 }}>
+                <View style={{ flexDirection: "column", width: "100%" }}>
+                  <Each of={ordered()} key={(item: any) => String(item.id)}>
+                    {(item: any) => (
+                      <NoteCardItem
+                        id={String(item().id)}
+                        text={() => String(item().text ?? "")}
+                        at={() => Number(item().at)}
+                        isOpen={() => expandedId() === String(item().id) || editingId() === String(item().id)}
+                        isEditing={() => editingId() === String(item().id)}
+                        hovered={() => hoveredId() === String(item().id)}
+                        editDraft={() => editDraft()}
+                        onHoverChange={(h) => hoveredId.set(h ? String(item().id) : "")}
+                        onToggle={() => toggleExpand(String(item().id))}
+                        onStartEdit={() => startEdit(String(item().id))}
+                        onChangeEditDraft={(v) => editDraft.set(v)}
+                        onCommitEdit={() => commitEdit(String(item().id))}
+                        onCancelEdit={() => editingId.set("")}
+                        onRemove={() => removeNote(String(item().id))}
+                      />
+                    )}
+                  </Each>
+                </View>
+              </Scroll>
+            </If>
+          </View>
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", height: FOOTER_H, flexShrink: 0, gap: SPACE_3 }}>
+            <FdButton testID="notesCancel" variant="text" onPress={close}>取消</FdButton>
+            <FdButton testID="notesSave" variant="filled" disabled={!canSave()} onPress={save}>保存</FdButton>
+          </View>
         </View>
       </View>
     </TitlelessWindow>

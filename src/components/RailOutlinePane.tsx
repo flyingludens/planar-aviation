@@ -48,6 +48,8 @@ import {
 import {
   RAIL_BODY_PAD_X,
   RAIL_BODY_PB,
+  RAIL_BOOK_AUTHOR_H,
+  RAIL_BOOK_ROW_H,
   RAIL_MENU_PAD,
   RAIL_ROWS_GAP,
   RAIL_SCROLL_PAD,
@@ -63,6 +65,16 @@ import {
   RAIL_TOOLS_GAP,
 } from "./rail-layout";
 import { BORDER_DIVIDER } from "./ui-tokens";
+import { railBlueprintHatchDataUri } from "./rail-blueprint";
+import {
+  BRAND_TITLE_FONT,
+  BRAND_TITLE_LH,
+  MONOSPACE_FONT,
+  RAIL_BLUEPRINT_RULE_LIGHT,
+  RAIL_BLUEPRINT_SPEC_FONT,
+  RAIL_BLUEPRINT_SPEC_INK_LIGHT,
+  isLightPalette,
+} from "./ui-tokens";
 import {
   ACCENT,
   FONT_MD,
@@ -140,6 +152,7 @@ function RailToolRow(props: {
   );
 }
 
+
 /** 删除确认弹窗（原版 RemoveNodeOverlay）：放在 <If when={doomed() !== null}> 内，关闭即卸载。 */
 function RemoveNodeConfirmDialog(props: {
   doomed: () => any | null;
@@ -183,6 +196,8 @@ export function RailOutlinePane(props: { animating?: () => boolean } = {}): JSX.
   const openingDirBusy = signal(false);
   // 宽度由外层 ResizablePanel 控制：展开/收起动画时保持固定内容宽度，拖拽时跟随实际面板宽度实时重排。
   const liveWidth = signal(0);
+  const bpW = signal(0);
+  const bpH = signal(0);
   const contentWidth = (): number => {
     if (props.animating !== undefined && props.animating()) return railSidebarWidth();
     const live = liveWidth();
@@ -306,7 +321,7 @@ export function RailOutlinePane(props: { animating?: () => boolean } = {}): JSX.
             overflow: "hidden",
           }}
         >
-          <View testID="writeSidebarContent" style={{ width: contentWidth(), flex: 1, minHeight: 0, flexDirection: "column" }}>
+          <View testID="writeSidebarContent" style={{ position: "relative", zIndex: 2, width: contentWidth(), flex: 1, minHeight: 0, flexDirection: "column" }}>
           {/* 顶部一行：与系统红绿灯同一水平线，右侧放折叠钮；整行可拖拽窗口。 */}
           <View
             testID="writeSidebarHeader"
@@ -369,7 +384,6 @@ export function RailOutlinePane(props: { animating?: () => boolean } = {}): JSX.
                     onAddChild={addRootNode}
                   />
                   <RailBookAuthor author={() => String(book()?.author ?? "")} />
-
                   <If
                     when={visibleRows().length === 0}
                     else={
@@ -403,11 +417,31 @@ export function RailOutlinePane(props: { animating?: () => boolean } = {}): JSX.
                 </View>
               </Scroll>
 
-              <View style={{ flexShrink: 0, width: "100%", paddingTop: RAIL_MENU_PAD, paddingBottom: RAIL_MENU_PAD, paddingLeft: 0, paddingRight: 0, flexDirection: "column" }}>
+              <View style={{ position: "relative", flexShrink: 0, width: "100%", paddingTop: RAIL_MENU_PAD, paddingBottom: RAIL_MENU_PAD, paddingLeft: 0, paddingRight: 0, flexDirection: "column" }}>
+                <If when={isLightPalette()}>
+                  <Text
+                    testID="railBlueprintSpecTools"
+                    style={{
+                      position: "absolute",
+                      left: 0,
+                      top: 0,
+                      lineHeight: 15,
+                      fontFamily: MONOSPACE_FONT,
+                      fontSize: RAIL_BLUEPRINT_SPEC_FONT,
+                      fontWeight: 400,
+                      color: RAIL_BLUEPRINT_SPEC_INK_LIGHT,
+                      numberOfLines: 1,
+                      pointerEvents: "none",
+                    }}
+                  >
+                    {"text-base text-secondary"}
+                  </Text>
+                  <View testID="railBlueprintGroupTopLine" style={{ position: "absolute", left: -RAIL_BODY_PAD_X, right: -RAIL_BODY_PAD_X, top: 15, height: 1, backgroundColor: RAIL_BLUEPRINT_RULE_LIGHT, pointerEvents: "none" }} />
+                </If>
                 <View
                   testID="railTools"
                   accessibilityLabel="全书操作"
-                  style={{ width: "100%", flexDirection: "column", gap: RAIL_TOOLS_GAP }}
+                  style={{ position: "relative", width: "100%", flexDirection: "column", gap: RAIL_TOOLS_GAP }}
                 >
                   <RailToolRow testID="rail-start" label="开始页面" glyph={GLYPH_START} disabled={() => false} onPress={() => openStart()} />
                   <RailToolRow testID="rail-shelf" label="书架" glyph={GLYPH_SHELF} disabled={() => false} onPress={() => openShelf()} />
@@ -417,11 +451,68 @@ export function RailOutlinePane(props: { animating?: () => boolean } = {}): JSX.
                   <RailToolRow testID="rail-settings" label="设置" glyph={GLYPH_SETTINGS} disabled={() => false} onPress={() => openSettingsPage()} />
                   <RailToolRow testID="rail-update" label="检查更新" glyph={GLYPH_UPDATE} disabled={() => false} onPress={() => openPanel("update")} />
                   <RailToolRow testID="rail-about" label="关于" glyph={GLYPH_INFO} disabled={() => false} onPress={() => openPanel("about")} />
+                  <If when={isLightPalette()}>
+
+                    <View testID="railBlueprintFirstBottomLine" style={{ position: "absolute", left: -RAIL_BODY_PAD_X, right: -RAIL_BODY_PAD_X, top: 32, height: 1, backgroundColor: RAIL_BLUEPRINT_RULE_LIGHT, pointerEvents: "none" }} />
+                    <View testID="railBlueprintGroupBottomLine" style={{ position: "absolute", left: -RAIL_BODY_PAD_X, right: -RAIL_BODY_PAD_X, bottom: -1, height: 1, backgroundColor: RAIL_BLUEPRINT_RULE_LIGHT, pointerEvents: "none" }} />
+                  </If>
                 </View>
               </View>
             </View>
           </View>
           </View>
+          <If when={isLightPalette()}>
+            <View
+              testID="railBlueprintBg"
+              onLayout={(e) => {
+                const w = e.bounds.size.width;
+                const h = e.bounds.size.height;
+                if (w > 0 && Math.abs(w - bpW()) > 0.25) bpW.set(w);
+                if (h > 0 && Math.abs(h - bpH()) > 0.25) bpH.set(h);
+              }}
+              style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0, zIndex: 1, pointerEvents: "none" }}
+            >
+              <Each of={bpW() > 0 && bpH() > 0 ? [{ k: bpW() + "x" + bpH(), w: bpW(), h: bpH() }] : []} key={(it: any) => String(it.k)}>
+                {(it: any) => (
+                  <Image
+                    testID="railBlueprintSheet"
+                    src={railBlueprintHatchDataUri(Number(it().w), Number(it().h))}
+                    style={{ position: "absolute", left: 0, top: 0, width: Number(it().w), height: Number(it().h), objectFit: "fill" }}
+                  />
+                )}
+              </Each>
+            </View>
+          </If>
+          <If when={isLightPalette()}>
+            <View style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0, zIndex: 3, pointerEvents: "none" }}>
+              <Text
+                testID="railBlueprintSpecBook"
+                style={{
+                  position: "absolute",
+                  left: RAIL_BODY_PAD_X,
+                  top: 45,
+                  lineHeight: 11,
+                  fontFamily: MONOSPACE_FONT,
+                  fontSize: 10,
+                  fontWeight: 400,
+                  color: RAIL_BLUEPRINT_SPEC_INK_LIGHT,
+                  numberOfLines: 1,
+                  pointerEvents: "none",
+                }}
+              >
+                {"serif " + BRAND_TITLE_FONT + "/" + BRAND_TITLE_LH}
+              </Text>
+              {/* 放在 Scroll 外部绘制，避免被 railTreeScroll overflow:hidden 在 x=18 处左裁断；从侧栏左缘贯穿全宽。 */}
+              <View
+                testID="railBlueprintTitleBottomLine"
+                style={{ position: "absolute", left: 0, right: 0, top: 10 + 28 + RAIL_SCROLL_PAD + RAIL_BOOK_ROW_H - 1, height: 1, backgroundColor: RAIL_BLUEPRINT_RULE_LIGHT, pointerEvents: "none" }}
+              />
+              <View
+                testID="railBlueprintAuthorBottomLine"
+                style={{ position: "absolute", left: 0, right: 0, top: 10 + 28 + RAIL_SCROLL_PAD + RAIL_BOOK_ROW_H + RAIL_BOOK_AUTHOR_H, height: 1, backgroundColor: RAIL_BLUEPRINT_RULE_LIGHT, pointerEvents: "none" }}
+              />
+            </View>
+          </If>
         </View>
 
       <If when={doomed() !== null}>
