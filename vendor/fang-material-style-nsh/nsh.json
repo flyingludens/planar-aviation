@@ -1,0 +1,8 @@
+{
+  "name": "fang-material-style-nsh",
+  "version": "0.1.0",
+  "nsh": ">=0.11",
+  "exports": {
+    "fang-material-style-nsh": "components/index.ts"
+  }
+}

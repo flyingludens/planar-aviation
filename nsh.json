@@ -1,0 +1,61 @@
+{
+  "name": "planar-aviation",
+  "id": "com.flyingludens.planar-aviation",
+  "version": "0.1.0",
+  "build": 1,
+  "nsh": ">=0.11",
+  "theme": "theme.json",
+  "appearance": "dark",
+  "icon": "./assets/icon.png",
+  "window": {
+    "title": "planar aviation",
+    "defaultSize": {
+      "width": 1280,
+      "height": 860
+    },
+    "minSize": {
+      "width": 900,
+      "height": 640
+    },
+    "defaultPosition": "center",
+    "titleBar": {
+      "style": "hidden",
+      "height": 64.5,
+      "controlsOffset": {
+        "x": 18,
+        "y": 13
+      },
+      "controls": "system"
+    }
+  },
+  "capabilities": {
+    "application": true,
+    "windows": true,
+    "network": {
+      "hosts": [
+        "*"
+      ]
+    },
+    "fs": {
+      "read": [
+        "/"
+      ],
+      "write": [
+        "/"
+      ]
+    },
+    "homeDir": true,
+    "clipboard": true,
+    "openUrl": true,
+    "process": {
+      "env": [
+        "AGNES_API_KEY"
+      ]
+    }
+  },
+  "dependencies": {
+    "fang-material-style-nsh": {
+      "path": "./vendor/fang-material-style-nsh"
+    }
+  }
+}
