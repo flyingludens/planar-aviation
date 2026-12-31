@@ -24,7 +24,7 @@ async function openAppearanceBook(home: string, folder: string, extraStorage: Re
   });
   await app.waitFor("id:shelfPage");
   await app.press(`id:shelfBook-${folder}`);
-  await app.waitFor("id:writeEditor");
+  await app.waitFor("id:renderedLayerView");
   return app;
 }
 
@@ -51,7 +51,7 @@ test("切换白天/深色只改颜色样式不改任何布局宽高，不关闭�
     // 主面板交界处只用原有单根外框线，不叠加额外内环/贴面层。
     expect(app.shows("id:mainGlassRim")).toBe(false);
     expect(app.shows("id:mainGlassBody")).toBe(false);
-    const layoutIds = ["id:app", "id:writePage", "id:chapterDesk", "id:writeEditor", "id:writeActionRow"];
+    const layoutIds = ["id:app", "id:writePage", "id:chapterDesk", "id:renderedLayerView", "id:writeActionRow"];
     const darkLayout = Object.fromEntries(layoutIds.map((id) => [id, geomOf(app, id)]));
 
     await app.press("id:rail-settings");

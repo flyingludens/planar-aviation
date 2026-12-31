@@ -6,6 +6,7 @@ import { join } from "path";
 import { randomUUID } from "crypto";
 import { createBook, readBook, writeBook } from "../data/store.js";
 import { ensureDir, removePath, writeFileAtomic } from "../data/io.js";
+import { ensureCodeLayer } from "./source-test-helpers";
 
 const defaultLibraryOf = (home: string): string => join(home, ".dsh", "storywriting", "library");
 
@@ -61,7 +62,7 @@ const openBook = async (home: string, folder: string, extraStorage: Record<strin
   await app.waitFor("id:shelfPage");
   await app.press(`id:shelfBook-${folder}`);
   await app.waitFor("id:writePage");
-  await app.waitFor("id:writeEditor");
+  await app.waitFor("id:renderedLayerView");
   return app;
 };
 
@@ -80,7 +81,7 @@ test("默认快捷键在正文聚焦时全部真实触发：Tab续写、⌥Tab�
 
     await app.keyboard.press("tab");
     await app.waitUntil(() => modelCalls(app).length >= 1);
-    await app.waitUntil(() => app.value("id:writeEditor") !== null);
+    await app.waitFor("id:renderedLayerView");
 
     await app.keyboard.press("alt+tab");
     await app.waitUntil(() => modelCalls(app).length >= 2 && app.texts().some((t: string) => t.includes("句式偏散")));
@@ -144,17 +145,19 @@ test("Enter 有续写提案时采纳提案、无提案时正常换行；mod+ente
     const seeded = await seedTreeBook(home, "换行书", "他推开门。");
     const app = await openBook(home, seeded.folder);
 
-    // 无提案时直接按 Enter：必须换行，不能被编辑器 Enter 绑定吞掉。
+    // 无提案时直接按 Enter：在编码层源码里必须换行，不能被编辑器 Enter 绑定吞掉。
+    await ensureCodeLayer(app);
+    await app.waitFor("id:codeLineNo-3"); // 初始为 "# 标题\n\n正文" 共 3 行
+    expect(app.count("id:codeLineNo-4")).toBe(0);
     await app.keyboard.press("enter");
-    await app.waitUntil(() => (app.value("id:writeEditor") ?? "").includes("\n"));
-    expect(app.value("id:writeEditor")).toContain("\n");
+    await app.waitFor("id:codeLineNo-4"); // Enter 换行后多 1 行
 
     // 有续写提案时按 Enter：采纳提案进正文，而不是插入换行。
     await app.keyboard.press("tab");
     await app.waitUntil(() => app.texts().some((t: string) => t.includes("雨还在下")));
     await app.keyboard.press("enter");
-    await app.waitUntil(() => (app.value("id:writeEditor") ?? "").includes("雨还在下"));
-    expect(app.value("id:writeEditor")).toContain("雨还在下");
+    await app.waitUntil(() => app.texts("id:codeLayerEditor").join("").includes("雨还在下"));
+    expect(app.texts("id:codeLayerEditor").join("")).toContain("雨还在下");
   } finally {
     await removePath(home, { recursive: true, force: true });
   }

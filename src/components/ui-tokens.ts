@@ -994,3 +994,12 @@ export function applyUiPalette(mode: UiPaletteMode): void {
     CTX_ZONE_EDGE = mode === "light" ? LIGHT_COLOR_OVERRIDES.CTX_ZONE_EDGE : DARK_COLOR_SNAPSHOT.CTX_ZONE_EDGE;
   for (const fn of paletteUpdaters) fn(mode);
 }
+
+/** 精细度层级片段底色（函数每次现算，不冻结调色板）：第 2 层浅蓝、第 3 层浅紫、第 4 层浅琥珀、第 5 层及以后浅粉。 */
+export function detailLayerFieldBg(depth: number): string {
+  const light = isLightPalette();
+  if (depth <= 2) return light ? "rgba(100,143,176,0.22)" : "rgba(100,143,176,0.30)";
+  if (depth === 3) return light ? "rgba(167,157,192,0.26)" : "rgba(167,157,192,0.32)";
+  if (depth === 4) return light ? "rgba(214,175,106,0.26)" : "rgba(214,175,106,0.30)";
+  return light ? "rgba(210,154,182,0.26)" : "rgba(210,154,182,0.30)";
+}

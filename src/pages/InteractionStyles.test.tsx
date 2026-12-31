@@ -85,7 +85,7 @@ async function enterWrite(app: any, folder: string): Promise<void> {
   await app.waitFor(`id:shelfBook-${folder}`);
   await app.press(`id:shelfBook-${folder}`);
   await app.waitFor("id:writePage");
-  await app.waitFor("id:writeEditor");
+  await app.waitFor("id:renderedLayerView");
   await app.wait(200);
 }
 
@@ -215,15 +215,13 @@ test("顶栏按钮：常态透明、悬停 #2b2b2d、移出恢复；设置钮进
     await app.waitUntil(() => !app.shows("id:railDrawerBody"));
     expect(app.shows("id:writeSidebar")).toBe(false);
     expect(app.accessibility("id:writeRailToggle")!.name).toBe("展开侧边栏");
-    // 左侧栏折叠后主标题显示当前章节层级路径；当前小节标题单独完整显示。
+    // 左侧栏折叠时：内容区当前标题可见，标题栏只显示上一级标题第一卷；当前标题样式由 HeaderLocation 滚出测试覆盖。
     await app.waitFor("id:writeBookTitle");
+    await app.waitFor("id:renderedLayerView");
     expect(app.texts("id:writePathLevel-0")).toEqual(["第一卷"]);
-    expect(app.texts("id:writePathCurrent")).toEqual(["第二章 暗线"]);
-    const currentTitleStyle = app.spanStyle("id:writeBookTitle >> text:第二章 暗线");
+    expect(app.shows("id:writePathCurrent")).toBe(false);
+    const currentTitleStyle = app.spanStyle("id:renderedLayerView >> text:第二章 暗线");
     const ancestorTitleStyle = app.spanStyle("id:writeBookTitle >> text:第一卷");
-    expect(currentTitleStyle.fontSize).toBe(16);
-    expect(currentTitleStyle.lineHeight).toBe(24);
-    expect(currentTitleStyle.fontWeight).toBe(400);
     expect(ancestorTitleStyle.fontSize).toBe(16);
     expect(ancestorTitleStyle.lineHeight).toBe(24);
     await app.press("id:writeRailToggle");
@@ -243,12 +241,12 @@ test("对齐方式胶囊：收起只显示当前图标，点击横向展开 segm
     expect(app.layout("id:alignControl")!.width).toBe(28);
     expect(app.layout("id:alignControl")!.height).toBe(28);
     await app.press("id:align-left");
-    await app.waitUntil(() => app.layout("id:alignControl")?.width === 165);
+    await app.waitUntil(() => app.layout("id:alignControl")?.width === 155);
     expect(app.shows("id:align-center")).toBe(true);
     // 鼠标停在展开区内时不计闲置时间，长时间停留也不会收起。
     await app.hover("id:alignControl");
     await app.wait(1900);
-    expect(app.layout("id:alignControl")!.width).toBe(165);
+    expect(app.layout("id:alignControl")!.width).toBe(155);
     expect(app.shows("id:align-center")).toBe(true);
     expect(app.shows("id:align-right")).toBe(true);
     expect(app.shows("id:align-justify")).toBe(true);
@@ -256,7 +254,7 @@ test("对齐方式胶囊：收起只显示当前图标，点击横向展开 segm
     await app.waitUntil(() => app.accessibility("id:align-center")?.selected === true);
     expect(app.accessibility("id:align-center")!.selected).toBe(true);
     expect(app.accessibility("id:align-left")!.selected).toBe(false);
-    await app.waitUntil(() => app.layout("id:alignControl")?.width === 152);
+    await app.waitUntil(() => app.layout("id:alignControl")?.width === 142);
     expect(app.texts("id:alignControl")).toContain("居中");
     // 选中项常驻灰底；鼠标悬停时再提亮一档，移开后回到常驻灰底。
     await app.hover("id:writeTitleRow");
@@ -275,7 +273,7 @@ test("对齐方式胶囊：收起只显示当前图标，点击横向展开 segm
     expect(app.accessibility("id:align-center")!.selected).toBe(true);
     // 重新展开后，焦点移到查找框，失焦延时后自动收回。
     await app.press("id:align-center");
-    await app.waitUntil(() => app.layout("id:alignControl")?.width === 152);
+    await app.waitUntil(() => app.layout("id:alignControl")?.width === 142);
     await app.press("id:writeFindOpen");
     await app.waitFor("id:writeFindInput");
     await app.waitUntil(() => app.layout("id:alignControl")?.width === 28 && app.shows("id:align-center"));
@@ -344,18 +342,18 @@ test("文字大小与段落间距胶囊：复用设置固定档位，选中立�
     expect(app.layout("id:fontSizeControl")!.width).toBe(28);
     expect(app.layout("id:paragraphSpacingControl")!.width).toBe(28);
     await app.press("id:fontSize-16");
-    await app.waitUntil(() => app.layout("id:fontSizeControl")?.width === 152);
+    await app.waitUntil(() => app.layout("id:fontSizeControl")?.width === 142);
     await app.press("id:fontSize-18");
-    await app.waitUntil(() => app.layout("id:fontSizeControl")?.width === 139);
+    await app.waitUntil(() => app.layout("id:fontSizeControl")?.width === 129);
     await app.waitUntil(() => String(app.storage()["dsh.storywriting.typography"] ?? "").includes('"fontSize":18'));
     await app.press("id:fontSize-18");
     await app.waitUntil(() => app.layout("id:fontSizeControl")?.width === 28 && app.shows("id:fontSize-18"));
     expect(app.accessibility("id:fontSize-18")!.name).toBe("文字大小：大");
 
     await app.press("id:lineHeight-1.9");
-    await app.waitUntil(() => app.layout("id:paragraphSpacingControl")?.width === 126);
+    await app.waitUntil(() => app.layout("id:paragraphSpacingControl")?.width === 116);
     await app.press("id:lineHeight-2.1");
-    await app.waitUntil(() => app.layout("id:paragraphSpacingControl")?.width === 113);
+    await app.waitUntil(() => app.layout("id:paragraphSpacingControl")?.width === 103);
     await app.waitUntil(() => String(app.storage()["dsh.storywriting.typography"] ?? "").includes('"lineHeight":2.1'));
     await app.press("id:lineHeight-2.1");
     await app.waitUntil(() => app.layout("id:paragraphSpacingControl")?.width === 28 && app.shows("id:lineHeight-2.1"));
@@ -373,14 +371,14 @@ test("可展开胶囊互斥：打开对齐/字号/段距/查找中的任一个�
     await enterWrite(app, seeded.folder);
 
     await app.press("id:align-left");
-    await app.waitUntil(() => app.layout("id:alignControl")?.width === 165);
+    await app.waitUntil(() => app.layout("id:alignControl")?.width === 155);
     await app.press("id:fontSize-16");
-    await app.waitUntil(() => app.layout("id:fontSizeControl")?.width === 152 && app.layout("id:alignControl")?.width === 28);
+    await app.waitUntil(() => app.layout("id:fontSizeControl")?.width === 142 && app.layout("id:alignControl")?.width === 28);
     await app.press("id:writeFindOpen");
     await app.waitFor("id:writeFindInput");
     await app.waitUntil(() => app.layout("id:findCapsule")?.width === 232 && app.layout("id:fontSizeControl")?.width === 28);
     await app.press("id:lineHeight-1.9");
-    await app.waitUntil(() => app.layout("id:paragraphSpacingControl")?.width === 126 && app.layout("id:findCapsule")?.width === 60 && !app.shows("id:writeFindInput"));
+    await app.waitUntil(() => app.layout("id:paragraphSpacingControl")?.width === 116 && app.layout("id:findCapsule")?.width === 60 && !app.shows("id:writeFindInput"));
   } finally {
     await removePath(home, { recursive: true, force: true });
   }

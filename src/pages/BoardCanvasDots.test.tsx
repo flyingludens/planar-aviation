@@ -39,7 +39,7 @@ test("白天与深色关系网画布：boardDots 点阵层覆盖整张画布且�
       });
       await app.waitFor("id:shelfPage");
       await app.press(`id:shelfBook-${created.folder}`);
-      await app.waitFor("id:writeEditor");
+      await app.waitFor("id:renderedLayerView");
       await app.press("id:writeBoardOpen");
       await app.waitFor("id:boardDots");
       const canvasBox = app.layout("id:boardCanvas");

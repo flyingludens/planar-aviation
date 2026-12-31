@@ -3,6 +3,7 @@ import { join } from "path";
 import { randomUUID } from "crypto";
 import { createBook, readBook, writeBook } from "../data/store.js";
 import { ensureDir, readTextFile, removePath, writeFileAtomic } from "../data/io.js";
+import { bodySourceValue, ensureCodeLayer, bodySourceValue as sourceValue } from "./source-test-helpers";
 
 const defaultLibraryOf = (home: string): string => join(home, ".dsh", "storywriting", "library");
 
@@ -78,7 +79,7 @@ const openBookFromShelf = async (app: any, folder: string) => {
   await app.waitFor(`id:shelfBook-${folder}`);
   await app.press(`id:shelfBook-${folder}`);
   await app.waitFor("id:writePage");
-  await app.waitFor("id:writeEditor");
+  await app.waitFor("id:renderedLayerView");
 };
 
 const openRail = async (app: any) => {
@@ -142,9 +143,9 @@ test("目录树：新建默认建立第一级标题，卷/章行尾加号各自�
     ]);
     const app = await openShelf(home);
     await openBookFromShelf(app, folder);
-    expect(app.value("id:writeEditor")).toBe("原有的正文");
-    await app.type("id:writeEditor", "，继续写下去");
-    expect(app.value("id:writeEditor")).toBe("原有的正文，继续写下去");
+    expect(await sourceValue(app)).toBe("原有的正文");
+    await app.type("id:codeLayerEditor", "，继续写下去");
+    expect(await bodySourceValue(app)).toBe("原有的正文，继续写下去");
 
     await openRail(app);
     // 独立的「新建」按钮已移除，书籍根节点行尾加号承担新建第一级标题。
@@ -155,13 +156,15 @@ test("目录树：新建默认建立第一级标题，卷/章行尾加号各自�
     expect(app.shows("id:writeAddChapter")).toBe(false);
     expect(app.shows("id:writeAddSection")).toBe(false);
 
-    // 点击带子级的条目默认展开/收起并同步选中，工作区分块显示该选中卷的子标题与正文（锚点跟随新显示规则与分块结构）。
+    // 点击带子级的标题只选中不展开/收起子项；子项折叠展开只走 caret（锚点跟随新交互规则）。
     await app.press(`id:writeNode-${volumeId}`);
-    await app.waitFor("id:workspaceComposite");
-    expect(app.texts(`id:workspaceHeadingBox-${firstChapterId}`)).toEqual(["第一章 起笔"]);
-    expect(app.value(`id:workspaceBody-${firstChapterId}`)).toBe("原有的正文，继续写下去");
+    await app.waitFor("id:renderedLayerView");
+    expect(app.texts("id:renderedLayerView").join("")).toContain("第一章 起笔");
+    expect(app.texts("id:renderedLayerView").join("")).toContain("原有的正文，继续写下去");
+    expect(app.shows(`id:writeNode-${firstChapterId}`)).toBe(true);
+    await app.press(`id:railCaret-${volumeId}`);
     await app.waitUntil(() => !app.shows(`id:writeNode-${firstChapterId}`));
-    await app.press(`id:writeNode-${volumeId}`);
+    await app.press(`id:railCaret-${volumeId}`);
     await app.waitFor(`id:writeNode-${firstChapterId}`);
 
     // 书目根节点行尾加号在根级新建通用标题「未命名」，并成为当前编辑的标题。
@@ -174,7 +177,7 @@ test("目录树：新建默认建立第一级标题，卷/章行尾加号各自�
       newRootId = String(nodes[2]?.id ?? "");
       return nodes.length === 3 && newRootId !== "" && nodes[2]?.title === "未命名";
     });
-    expect(app.value("id:writeEditor")).toBe("");
+    expect(await sourceValue(app)).toBe("");
     await app.waitFor(`id:writeNode-${newRootId}`);
     // 行尾加号与重命名/删除一致：非当前行且未悬停时自动隐藏。
     expect(app.shows(`id:railAddChild-${volumeId}`)).toBe(false);
@@ -186,7 +189,7 @@ test("目录树：新建默认建立第一级标题，卷/章行尾加号各自�
     await app.hover(`id:writeNodeRow-${volumeId}`);
     await app.waitFor(`id:railAddChild-${volumeId}`);
     await app.press(`id:railAddChild-${volumeId}`);
-    await app.waitUntil(() => app.value("id:writeEditor") === "");
+    await app.waitUntil(() => app.shows("id:renderedLayerView"));
     await waitForDisk("第一层下新建子标题", async () => {
       const nodes = (await readDiskBook(bookFile)).nodes as SeedNode[];
       const parent = nodes.find((n) => n.id === volumeId);
@@ -227,8 +230,9 @@ test("目录树：新建默认建立第一级标题，卷/章行尾加号各自�
     // 当前选中但未悬停时不显示操作按钮。
     expect(app.shows(`id:railAddChild-${deepestId}`)).toBe(false);
     await closeRail(app);
-    await app.type("id:writeEditor", "最深层文字");
-    expect(app.value("id:writeEditor")).toBe("最深层文字");
+    await ensureCodeLayer(app);
+    await app.type("id:codeLayerEditor", "最深层文字");
+    expect(await bodySourceValue(app)).toBe("最深层文字");
     await pressRailSave(app);
 
     await waitForDisk("book.json 无限层级与正文", async () => {
@@ -257,7 +261,7 @@ test("目录树：通用标题重命名与删除按原版交互写入磁盘", as
     ]);
     const app = await openShelf(home);
     await openBookFromShelf(app, folder);
-    expect(app.value("id:writeEditor")).toBe("原有的正文");
+    expect(await sourceValue(app)).toBe("原有的正文");
 
     await openRail(app);
 
@@ -270,7 +274,7 @@ test("目录树：通用标题重命名与删除按原版交互写入磁盘", as
     await app.type(`id:railRenameInput-${firstChapterId}`, "序章");
     await app.submit(`id:railRenameInput-${firstChapterId}`);
     await app.waitUntil(() => app.layout(`id:railRenameInput-${firstChapterId}`) === null && app.texts().includes("序章"));
-    expect(app.value("id:writeEditor")).toBe("原有的正文");
+    expect(await sourceValue(app)).toBe("原有的正文");
     await waitForDisk("重命名写盘", async () => findById((await readDiskBook(bookFile)).nodes, "c1")?.title === "序章");
 
     // 删除先点取消，再确认删除；提示文案按原版 countUnder 组合。
@@ -331,7 +335,7 @@ test("底部 dock 问答框：空输入禁用发送，发送走流式请求、�
 
     await app.waitFor("id:aiProposal");
     expect(app.texts()).toContain("这是模型给出的回答。");
-    expect(app.value("id:writeEditor")).toBe("原有的正文");
+    expect(await sourceValue(app)).toBe("原有的正文");
     const calls = fakeModelCalls(app);
     expect(calls.length).toBe(1);
     expect(String(calls[0].headers.authorization)).toBe("Bearer test-key");
@@ -339,7 +343,7 @@ test("底部 dock 问答框：空输入禁用发送，发送走流式请求、�
 
     await app.press("id:aiDismissProposal");
     await app.waitUntil(() => !app.shows("id:aiProposal"));
-    expect(app.value("id:writeEditor")).toBe("原有的正文");
+    expect(await sourceValue(app)).toBe("原有的正文");
 
     // Escape 收起 dock 结果（原版 outline.js:1032 只收 dockOpen 不清结果），hairline 处于 kept 可点再展开。
     await app.press("id:writeChatOpen");
@@ -378,10 +382,11 @@ test("头部「润色」：无选区走续写提案，采纳后才写入正文�
     await app.press("id:writePolish");
     await app.waitFor("id:aiProposal");
     await app.waitUntil(() => app.texts().includes("续写的冷峻句子。"));
-    expect(app.value("id:writeEditor")).toBe("原有的正文");
+    expect(await sourceValue(app)).toBe("原有的正文");
 
     await app.press("id:aiAcceptProposal");
-    await app.waitUntil(() => String(app.value("id:writeEditor")).includes("续写的冷峻句子。"));
+    await ensureCodeLayer(app);
+    await app.waitUntil(() => String(app.value("id:codeLayerEditor") ?? "").includes("续写的冷峻句子。"));
     await pressRailSave(app);
     await waitForDisk("续写采纳后落盘", async () => {
       const md = String(await readTextFile(manuscriptFile));
@@ -398,7 +403,7 @@ test("头部「润色」：无选区走续写提案，采纳后才写入正文�
     await openRail(app);
     await app.hover(`id:writeNodeRow-${vId}`);
     await app.press(`id:railAddChild-${vId}`);
-    await app.waitUntil(() => app.value("id:writeEditor") === "");
+    await app.waitUntil(() => app.shows("id:renderedLayerView"));
     await closeRail(app);
     await app.press("id:writePolish");
     await app.waitUntil(() => app.texts().some((t: string) => t.includes("先写一点内容，AI 才能接着往下写。")));
@@ -463,7 +468,7 @@ test("审稿走键盘和弦：底部 dock 显示问题类型中文标签、位�
     await app.waitUntil(() => app.texts().includes("他字重复"));
     await app.press("id:scanClose");
     await app.waitUntil(() => !app.shows("id:scanPanel"));
-    expect(app.value("id:writeEditor")).toBe("他他很生气地说。");
+    expect(await sourceValue(app)).toBe("他他很生气地说。");
   } finally {
     await removePath(home, { recursive: true, force: true });
   }
@@ -626,18 +631,18 @@ test("书目根节点：logo 开合目录，行尾重命名、删除、加号与
     expect(app.shows("id:writeRenameBook")).toBe(false);
     expect(app.shows("id:writeRemoveBook")).toBe(false);
     expect(app.layout("id:railBookAddChild")!.width).toBe(24);
-    console.log("BOOK_LAYOUT", JSON.stringify({ row: app.layout("id:railBookRow"), titleRow: app.layout("id:railBookTitleRow"), title: app.layout("id:railBookTitle"), name: app.layout("id:writeSidebarName"), add: app.layout("id:railBookAddChild") }));
+
     const bookTitleBox = app.layout("id:railBookTitle")!;
     const bookAddBox = app.layout("id:railBookAddChild")!;
     expect(bookAddBox.x - (bookTitleBox.x + bookTitleBox.width)).toBeLessThanOrEqual(16);
     expect(app.viewStyle("id:railBookRow")!.backgroundColor).toBeUndefined();
 
-    // 书名文字本身也可点击，与 logo 一样切换目录展开/收起。
+    // 书名文字点击在内容区显示包含书籍标题的全文；目录树不被书名文字收起，logo 开合逻辑已由上方验证。
     await app.press("id:railBookTitle");
-    await app.waitUntil(() => !app.shows("id:writeNodeRow-" + volumeId));
-    expect(app.accessibility("id:railBookLogo")!.name).toBe("展开目录");
-    await app.press("id:railBookTitle");
-    await app.waitFor("id:writeNodeRow-" + volumeId);
+    await app.waitFor("id:renderedLayerView");
+    expect(app.texts("id:renderedLayerView").join("").startsWith("根节点测试书")).toBe(true);
+    await app.waitUntil(() => app.texts("id:renderedLayerView").join("").includes("根节点正文"));
+    expect(app.shows("id:writeNodeRow-" + volumeId)).toBe(true);
 
     // 根节点加号在书目下新建第一级标题。
     await app.hover("id:railBookRow");

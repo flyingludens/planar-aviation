@@ -97,7 +97,7 @@ const openBookFromShelf = async (app: any, folder: string) => {
   await app.waitFor(`id:shelfBook-${folder}`);
   await app.press(`id:shelfBook-${folder}`);
   await app.waitFor("id:writePage");
-  await app.waitFor("id:writeEditor");
+  await app.waitFor("id:renderedLayerView");
 };
 
 const openContext = async (app: any) => {

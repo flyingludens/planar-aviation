@@ -25,6 +25,8 @@ export interface ExpandableSegmentedOption {
   value: string;
   label: string;
   glyph: string;
+  glyphColor?: string;
+  labelColor?: string;
   testID?: string;
 }
 
@@ -43,14 +45,42 @@ const OPTION_GAP = 2;
 const PAD = 2;
 const STEP = OPTION_W + OPTION_GAP;
 const HEIGHT = 28;
-const SELECTED_BASE = 44;
-const LABEL_CHAR_W = 13;
 const COLLAPSED_ICON_PAD = 5;
 const EXPANDED_ICON_PAD = 8;
 const EXPAND_MS = 280;
 const COLLAPSE_MS = 210;
 const DEFAULT_COLLAPSE_MS = 600;
 const IDLE_COLLAPSE_MS = 1600;
+export const COLLAPSE_STYLE_RESET_MS = 100;
+
+/** 收起两阶段时长：先用 styleResetMs 取消选中底色/文字淡出，再执行 collapseMs 宽度收回（reduceMotion 全部归零直接到位）。 */
+/** 收起终点横向位移：使选中图标左缘精确落在静态收起按钮的居中位置，消除展开收尾到收起切换时的跳动。 */
+export function collapsedShiftForIndex(indexFromTop: number, collapsedWidth: number): number {
+  const targetIconLeft = (collapsedWidth - 14) / 2;
+  return targetIconLeft - (2 + indexFromTop * (24 + 2) + 5);
+}
+
+export function collapsedIconOffsetInButton(): number {
+  return 2 + (24 - 14) / 2;
+}
+
+/** 选中项按钮宽度：精确覆盖「左内距8 + 图标14 + 间距4 + 文字宽 + 右内距8」，按字符实际宽度估字宽，避免右侧留出大段空白。 */
+export function expandableLabelWidth(label: string): number {
+  const BASE = 34; // 8 + 14 + 4 + 8
+  let textW = 0;
+  for (const ch of Array.from(String(label ?? ''))) {
+    const cp = ch.codePointAt(0) ?? 0;
+    if (cp >= 0x2e80 || (cp >= 0xff00 && cp <= 0xffef)) textW += 13;
+    else if ((cp >= 65 && cp <= 90) || (cp >= 97 && cp <= 122) || (cp >= 48 && cp <= 57)) textW += 7.5;
+    else if (ch === ' ') textW += 4;
+    else textW += 6.5;
+  }
+  return Math.max(OPTION_W, Math.ceil(BASE + textW));
+}
+
+export function collapsePhaseDurations(reduced: boolean = reduceMotion()): { styleResetMs: number; collapseMs: number } {
+  return { styleResetMs: reduced ? 0 : COLLAPSE_STYLE_RESET_MS, collapseMs: reduced ? 0 : COLLAPSE_MS };
+}
 
 // easeOutBack：>1 拉长过冲后回落，<1 压缩回弹，形成水滴粘黏的弹性手感。
 const easeOutBack = (t: number, overshoot: number): number => {
@@ -69,11 +99,11 @@ export function ExpandableSegmented(props: ExpandableSegmentedProps): JSX.Elemen
   const selectedOption = (): ExpandableSegmentedOption | undefined => props.options.find((option) => option.value === props.value);
   const labelWidthFor = (value: string): number => {
     const option = props.options.find((item) => item.value === value);
-    return option === undefined ? OPTION_W : SELECTED_BASE + LABEL_CHAR_W * Array.from(option.label).length;
+    return option === undefined ? OPTION_W : expandableLabelWidth(option.label);
   };
   const expandedWidthFor = (value: string): number =>
     PAD * 2 + labelWidthFor(value) + Math.max(0, props.options.length - 1) * OPTION_W + Math.max(0, props.options.length - 1) * OPTION_GAP;
-  const collapsedShiftFor = (value: string): number => -selectedIndexFor(value) * STEP;
+  const collapsedShiftFor = (value: string): number => collapsedShiftForIndex(selectedIndexFor(value), collapsedWidth);
 
   const open = signal(false);
   const collapsing = signal(false);
@@ -83,10 +113,14 @@ export function ExpandableSegmented(props: ExpandableSegmentedProps): JSX.Elemen
   let widthTimer: ReturnType<typeof setInterval> | null = null;
   let collapseTimer: ReturnType<typeof setTimeout> | null = null;
   let idleTimer: ReturnType<typeof setTimeout> | null = null;
+  let preCollapseTimer: ReturnType<typeof setTimeout> | null = null;
   let hasFocus = false;
   let hovered = false;
   let ignoreBlurUntil = 0;
 
+  const clearPreCollapseTimer = (): void => {
+    if (preCollapseTimer !== null) { clearTimeout(preCollapseTimer); preCollapseTimer = null; }
+  };
   const clearWidthTimer = (): void => {
     if (widthTimer !== null) {
       clearInterval(widthTimer);
@@ -109,6 +143,7 @@ export function ExpandableSegmented(props: ExpandableSegmentedProps): JSX.Elemen
     clearWidthTimer();
     clearCollapseTimer();
     clearIdleTimer();
+    clearPreCollapseTimer();
   });
 
   const animateTo = (
@@ -155,13 +190,21 @@ export function ExpandableSegmented(props: ExpandableSegmentedProps): JSX.Elemen
     collapsing.set(true);
     clearCollapseTimer();
     clearIdleTimer();
-    animateTo(collapsedWidth, collapsedShiftFor(props.value), COLLAPSE_MS, 0.65, COLLAPSED_ICON_PAD, () => {
-      collapsing.set(false);
-      open.set(false);
-      width.set(collapsedWidth);
-      shift.set(collapsedShiftFor(props.value));
-      iconPad.set(COLLAPSED_ICON_PAD);
-    });
+    clearPreCollapseTimer();
+    const durs = collapsePhaseDurations(reduceMotion());
+    const startShrink = (): void => {
+      preCollapseTimer = null;
+      if (!open() || !collapsing()) return;
+      animateTo(collapsedWidth, collapsedShiftFor(props.value), durs.collapseMs, 0.65, COLLAPSED_ICON_PAD, () => {
+        collapsing.set(false);
+        open.set(false);
+        width.set(collapsedWidth);
+        shift.set(collapsedShiftFor(props.value));
+        iconPad.set(COLLAPSED_ICON_PAD);
+      });
+    };
+    if (durs.styleResetMs <= 0) startShrink();
+    else preCollapseTimer = setTimeout(startShrink, durs.styleResetMs);
   };
 
   const scheduleCollapse = (delay: number): void => {
@@ -183,7 +226,9 @@ export function ExpandableSegmented(props: ExpandableSegmentedProps): JSX.Elemen
   };
 
   const expand = (): void => {
-    if (open()) return;
+    if (open() && !collapsing()) return;
+    clearPreCollapseTimer();
+    clearWidthTimer();
     requestExpandable(controlId);
     open.set(true);
     collapsing.set(false);
@@ -205,7 +250,10 @@ export function ExpandableSegmented(props: ExpandableSegmentedProps): JSX.Elemen
   // 外部对齐值变化：展开时让容器宽度适应新的选中文字长度；收起时选中项换到可见槽位。
   effect(() => {
     const current = props.value;
+    // 选项数量动态变化（如新增精细度层级）时也要重算展开宽度，否则新选项会被 overflow:hidden 裁住。
+    const optionCount = props.options.length;
     void current;
+    void optionCount;
     untracked(() => {
       if (open()) {
         if (!collapsing()) animateTo(expandedWidthFor(current), 0, EXPAND_MS, 1.25, EXPANDED_ICON_PAD);
@@ -258,7 +306,9 @@ export function ExpandableSegmented(props: ExpandableSegmentedProps): JSX.Elemen
         height: HEIGHT,
         flexShrink: 0,
         borderRadius: 999,
-        backgroundColor: open() ? CAPSULE_EXPANDED_BG : "transparent",
+        backgroundColor: open() && !collapsing() ? CAPSULE_EXPANDED_BG : "transparent",
+        transitionProperty: "background-color",
+        transitionDuration: collapsePhaseDurations(reduceMotion()).styleResetMs,
         overflow: "hidden",
         flexDirection: "row",
         alignItems: "center",
@@ -276,7 +326,7 @@ export function ExpandableSegmented(props: ExpandableSegmentedProps): JSX.Elemen
             style={{
               width: OPTION_W,
               height: OPTION_W,
-              marginLeft: PAD,
+              marginLeft: (collapsedWidth - OPTION_W) / 2,
               padding: 0,
               borderWidth: 0,
               borderRadius: 999,
@@ -312,17 +362,17 @@ export function ExpandableSegmented(props: ExpandableSegmentedProps): JSX.Elemen
         >
           <Each of={props.options} key={(option: ExpandableSegmentedOption) => option.value}>
             {(option: () => ExpandableSegmentedOption) => {
-              const o = option();
-              const selected = (): boolean => o.value === props.value;
+              const o = (): ExpandableSegmentedOption => option();
+              const selected = (): boolean => o().value === props.value;
               return (
                 <Button
-                  testID={o.testID}
-                  accessibilityLabel={o.label}
-                  tooltip={tipNode(o.label, "bottom")}
-                  selected={selected()}
-                  onPress={() => pick(o.value)}
+                  testID={o().testID}
+                  accessibilityLabel={o().label}
+                  tooltip={tipNode(o().label, "bottom")}
+                  selected={selected() && !collapsing()}
+                  onPress={() => pick(o().value)}
                   style={{
-                    width: selected() ? labelWidthFor(o.value) : OPTION_W,
+                    width: selected() ? labelWidthFor(o().value) : OPTION_W,
                     height: OPTION_W,
                     paddingLeft: selected() ? iconPad() : 0,
                     paddingRight: selected() ? 8 : 0,
@@ -331,33 +381,38 @@ export function ExpandableSegmented(props: ExpandableSegmentedProps): JSX.Elemen
                     borderRadius: 999,
                     flexDirection: "row",
                     alignItems: "center",
-                    justifyContent: "center",
+                    justifyContent: selected() ? "flex-start" : "center",
                     flexShrink: 0,
                     cursor: "pointer",
                     overflow: "hidden",
-                    backgroundColor: selected() ? FILL_SELECTED : "transparent",
+                    backgroundColor: selected() && !collapsing() ? FILL_SELECTED : "transparent",
                     ...STATE_TRANSITION,
+                    transitionDuration: collapsePhaseDurations(reduceMotion()).styleResetMs,
                   }}
-                  hoverStyle={{ backgroundColor: selected() ? FILL_SELECTED_HOVER : FILL_HOVER }}
-                  activeStyle={{ backgroundColor: FILL_ACTIVE }}
+                  hoverStyle={{ backgroundColor: collapsing() ? "transparent" : (selected() ? FILL_SELECTED_HOVER : FILL_HOVER) }}
+                  activeStyle={{ backgroundColor: collapsing() ? "transparent" : FILL_ACTIVE }}
                 >
                   <Image
                     accessibilityElementsHidden
-                    src={glyphUri(o.glyph, INK_PRIMARY, 1.6)}
+                    src={glyphUri(o().glyph, o().glyphColor ?? INK_PRIMARY, 1.6)}
                     style={{ width: 14, height: 14, flexShrink: 0 }}
                   />
                   <If when={selected()}>
                     <Text
+                      testID={o().testID ? o().testID + "Label" : undefined}
                       style={{
                         fontSize: FONT_MD,
                         lineHeight: LH_SM,
                         fontWeight: 400,
-                        color: INK_PRIMARY,
+                        color: o().labelColor ?? INK_PRIMARY,
+                        opacity: collapsing() ? 0 : 1,
+                        transitionProperty: "opacity",
+                        transitionDuration: collapsePhaseDurations(reduceMotion()).styleResetMs,
                         numberOfLines: 1,
                         flexShrink: 0,
                       }}
                     >
-                      {o.label}
+                      {o().label}
                     </Text>
                   </If>
                 </Button>

@@ -39,7 +39,7 @@ async function openWriteBook(home: string, folder: string, opts?: { light?: bool
   });
   await app.waitFor("id:shelfPage");
   await app.press(`id:shelfBook-${folder}`);
-  await app.waitFor("id:writeEditor");
+  await app.waitFor("id:renderedLayerView");
   return app;
 }
 

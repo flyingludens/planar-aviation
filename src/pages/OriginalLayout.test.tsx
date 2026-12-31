@@ -7,6 +7,7 @@ import { join } from "path";
 import { randomUUID } from "crypto";
 import { createBook, readBook, writeAnswer, writeBook, writeMosaic } from "../data/store.js";
 import { ensureDir, removePath, writeFileAtomic } from "../data/io.js";
+import { bodySourceValue as sourceValue, typeSource } from "./source-test-helpers";
 
 const defaultLibraryOf = (home: string): string => join(home, ".dsh", "storywriting", "library");
 
@@ -87,7 +88,7 @@ const openBook = async (app: any, folder: string) => {
   await app.waitFor(`id:shelfBook-${folder}`);
   await app.press(`id:shelfBook-${folder}`);
   await app.waitFor("id:writePage");
-  await app.waitFor("id:writeEditor");
+  await app.waitFor("id:renderedLayerView");
 };
 
 test("顶栏严格 6 控件且无禁用控件，不含返回/审稿/锐评/AI侧栏/导出/更新/上下文/流派/保存/MCP/Harness 按钮", async () => {
@@ -99,8 +100,8 @@ test("顶栏严格 6 控件且无禁用控件，不含返回/审稿/锐评/AI侧
 
     const buttons = collectButtons(app.accessibility("id:writeTitlebar"));
     // 两行头：第一行右上角只留历史侧栏图标按钮，第二行居中 调查板/随笔/润色/问答/查找。
-    expect(buttons.length).toBe(9);
-    expect(buttons.map((b) => b.name)).toEqual(["展开历史侧栏", "调查板", "随笔", "对齐方式：左对齐", "文字大小：标准", "段落间距：标准", "润色", "问答", "查找"]);
+    expect(buttons.length).toBe(10);
+    expect(buttons.map((b) => b.name)).toEqual(["展开历史侧栏", "调查板", "随笔", "对齐方式：左对齐", "文字大小：标准", "段落间距：标准", "描写层级：第1层", "润色", "问答", "查找"]);
     expect(app.shows("id:writeSettingsOpen")).toBe(false);
     expect(app.shows("id:writeModelsOpen")).toBe(false);
     for (const b of buttons) expect(b.disabled).toBe(false);
@@ -130,7 +131,7 @@ test("顶栏严格 6 控件且无禁用控件，不含返回/审稿/锐评/AI侧
     const actionRow = app.layout("id:writeActionRow")!;
     expect(titleRow.y + titleRow.height).toBeLessThanOrEqual(actionRow.y + 1);
     expect(collectButtons(app.accessibility("id:writeTitleRow")!).map((b) => b.name)).toEqual(["展开历史侧栏"]);
-    expect(collectButtons(app.accessibility("id:writeActionRow")!).map((b) => b.name)).toEqual(["调查板", "随笔", "对齐方式：左对齐", "文字大小：标准", "段落间距：标准", "润色", "问答", "查找"]);
+    expect(collectButtons(app.accessibility("id:writeActionRow")!).map((b) => b.name)).toEqual(["调查板", "随笔", "对齐方式：左对齐", "文字大小：标准", "段落间距：标准", "描写层级：第1层", "润色", "问答", "查找"]);
     // 第二行五个功能按钮整组始终在主页面水平居中。
     const mainBox = app.layout("id:writeMainColumn")!;
     const groupBox = app.layout("id:writeActionGroup")!;
@@ -141,13 +142,15 @@ test("顶栏严格 6 控件且无禁用控件，不含返回/审稿/锐评/AI侧
     await app.waitUntil(() => !app.shows("id:writeSidebar"));
     expect(app.layout("id:writeRailToggle")!.y).toBe(10);
     const collapsedButtons = collectButtons(app.accessibility("id:writeTitlebar"));
-    expect(collapsedButtons.length).toBe(10);
-    expect(collapsedButtons.map((b) => b.name)).toEqual(["展开侧边栏", "展开历史侧栏", "调查板", "随笔", "对齐方式：左对齐", "文字大小：标准", "段落间距：标准", "润色", "问答", "查找"]);
+    expect(collapsedButtons.length).toBe(11);
+    expect(collapsedButtons.map((b) => b.name)).toEqual(["展开侧边栏", "展开历史侧栏", "调查板", "随笔", "对齐方式：左对齐", "文字大小：标准", "段落间距：标准", "描写层级：第1层", "润色", "问答", "查找"]);
     expect(collectButtons(app.accessibility("id:writeTitleRow")!).map((b) => b.name)).toEqual(["展开侧边栏", "展开历史侧栏"]);
-    // 左侧栏折叠后主标题显示当前章节层级路径（第一卷 · 第一章 起笔），位于功能按钮行上方。
+    // 左侧栏折叠时：内容区顶部当前章标题仍可见，标题栏只显示上一级标题（第一卷），滚出视口后再补当前标题（见 HeaderLocation 测试）。
     await app.waitFor("id:writeBookTitle");
+    await app.waitFor("id:renderedLayerView");
+    expect(app.texts("id:renderedLayerView").join("").startsWith("第一章 起笔")).toBe(true);
     expect(app.texts("id:writePathLevel-0")).toEqual(["第一卷"]);
-    expect(app.texts("id:writePathCurrent")).toEqual(["第一章 起笔"]);
+    expect(app.shows("id:writePathCurrent")).toBe(false);
     expect(app.layout("id:writeBookTitle")!.y).toBeLessThan(actionRow.y);
     expect(collectButtons(app.accessibility("id:writeBookTitle")).length).toBe(0);
     await app.press("id:writeRailToggle");
@@ -201,8 +204,8 @@ test("编辑器头部严格 4 控件顺序：查找、润色、问答（开时�
     await openBook(app, folder);
     await app.waitFor("id:writeActionRow");
     const buttons = collectButtons(app.accessibility("id:writeActionRow"));
-    expect(buttons.length).toBe(8);
-    expect(buttons.map((b) => b.name)).toEqual(["调查板", "随笔", "对齐方式：左对齐", "文字大小：标准", "段落间距：标准", "润色", "问答", "查找"]);
+    expect(buttons.length).toBe(9);
+    expect(buttons.map((b) => b.name)).toEqual(["调查板", "随笔", "对齐方式：左对齐", "文字大小：标准", "段落间距：标准", "描写层级：第1层", "润色", "问答", "查找"]);
     expect(collectButtons(app.accessibility("id:writeTitleRow")!).map((b) => b.name)).toEqual(["展开历史侧栏"]);
     expect(app.shows("id:writeAnswerCount")).toBe(false);
     for (const b of buttons) expect(b.disabled).toBe(false);
@@ -270,13 +273,13 @@ test("dock hairline 的 kept 与 Escape 语义：结果收起后点 hairline 再
     await app.waitFor("id:aiProposal");
     await app.waitUntil(() => app.texts().includes("续写出来的一句。"));
 
-    // 按 Escape 收起 dock 但不丢提案：先给 writeEditor 空输入获得焦点（不改变正文），再按 Escape。
-    await app.type("id:writeEditor", "");
+    // 按 Escape 收起 dock 但不丢提案：先给编码层编辑器空输入获得焦点（不改变正文），再按 Escape。
+    await typeSource(app, "");
     await app.keyboard.press("escape");
     await app.waitFor("id:dockHairline");
     expect(app.shows("id:aiProposal")).toBe(false);
     // 提案仍在（采纳后才会改正文），且点 hairline 重新展开原提案内容。
-    expect(app.value("id:writeEditor")).toBe("雨落在旧城的青石板上，阿蘅收起伞。");
+    expect(await sourceValue(app)).toBe("雨落在旧城的青石板上，阿蘅收起伞。");
     await app.press("id:dockHairline");
     await app.waitFor("id:aiProposal");
     expect(app.texts()).toContain("续写出来的一句。");
@@ -291,7 +294,7 @@ test("目录抽屉：底部严格 9 行工具顺序（含设置）与禁用规�
     const { folder } = await seedBookWithTree(home, "目录约束书");
     const app = await openShelf(home);
     await openBook(app, folder);
-    expect(app.value("id:writeEditor")).toContain("雨落在旧城");
+    expect(await sourceValue(app)).toContain("雨落在旧城");
 
     await app.waitFor("id:rail-start");
 
@@ -311,21 +314,25 @@ test("目录抽屉：底部严格 9 行工具顺序（含设置）与禁用规�
       expect(acc?.disabled ?? false).toBe(false);
     }
 
-    // 点「第一卷」：选中卷并折叠目录；工作区分块显示该卷各子标题与对应正文（锚点跟随新显示规则与分块结构）。
+    // 点「第一卷」只选中不折叠子项；折叠/展开只由 caret 承担（锚点跟随新交互规则）。
     await app.press("id:writeNode-v1");
-    await app.waitFor("id:workspaceComposite");
-    expect(app.texts("id:workspaceHeadingBox-c1")).toEqual(["第一章 起笔"]);
-    expect(app.value("id:workspaceBody-c1")).toBe("雨落在旧城的青石板上，阿蘅收起伞。");
-    expect(app.texts("id:workspaceHeadingBox-c2")).toEqual(["第二章 入城"]);
-    expect(app.value("id:workspaceBody-c2")).toBe("城门在午夜关闭。");
-    await app.waitUntil(() => !app.shows("id:writeNode-c2"));
-    await app.press("id:writeNode-v1");
+    await app.waitFor("id:renderedLayerView");
+    const compText = (): string => app.texts("id:renderedLayerView").join("");
+    expect(compText()).toContain("第一章 起笔");
+    expect(compText()).toContain("雨落在旧城的青石板上，阿蘅收起伞。");
+    expect(compText()).toContain("第二章 入城");
+    expect(compText()).toContain("城门在午夜关闭。");
+    expect(app.shows("id:writeNode-c2")).toBe(true); // 点标题只选中不折叠目录子行
+    await app.press("id:railCaret-v1");
+    await app.waitUntil(() => !app.shows("id:writeNode-c2")); // caret 折叠目录树子行
+    expect(app.shows("id:renderedLayerView")).toBe(true);
+    expect(compText()).toContain("城门在午夜关闭。"); // caret 只折叠目录行，工作区渲染全文不受影响
+    await app.press("id:railCaret-v1");
     await app.waitFor("id:writeNode-c2");
-    expect(app.value("id:workspaceBody-c2")).toBe("城门在午夜关闭。");
     // 点「第二章」：工作区切换到第二章正文。
     await app.press("id:writeNode-c2");
-    await app.waitFor("id:writeEditor");
-    expect(app.value("id:writeEditor")).toBe("城门在午夜关闭。");
+    await app.waitFor("id:renderedLayerView");
+    expect(await sourceValue(app)).toBe("城门在午夜关闭。");
 
     // 保存按钮点击后触发「已保存」提示，不弹窗不离开编辑器。
     await app.press("id:rail-save");
@@ -482,7 +489,7 @@ test("底部 dock 对话发送失败保留草稿不清空，采纳提案才写�
     await app.waitFor("id:aiProposal");
     await app.waitUntil(() => app.texts().includes("第二次成功的回答。"));
     expect(app.value("id:aiInput") ?? "").toBe("");
-    expect(app.value("id:writeEditor")).toContain("雨落在旧城");
+    expect(await sourceValue(app)).toContain("雨落在旧城");
   } finally {
     await removePath(home, { recursive: true, force: true });
   }

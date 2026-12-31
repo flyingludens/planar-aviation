@@ -43,6 +43,8 @@ import {
 } from "../components/chrome-glyphs";
 import { AboutDialog } from "../components/AboutDialog";
 import { ChapterDesk } from "../components/ChapterDesk";
+import { BOOK_ROOT_NODE_ID, contentTitleVisible } from "../store";
+import { headerBreadcrumbItems } from "../../domain/header-breadcrumb.js";
 import { GradientRingImage } from "../components/GradientRingImage";
 import { DARK_PANEL_BORDER } from "../components/ui-tokens";
 import { ExportDialog } from "../components/ExportDialog";
@@ -58,6 +60,7 @@ import { PlusFrameButton } from "../../ui/PlusFrameButton";
 import { AlignmentControl } from "../components/AlignmentControl";
 import { FindCapsule } from "../components/FindCapsule";
 import { TextSizeControl, ParagraphSpacingControl } from "../components/TypographyControls";
+import { DetailLevelControl } from "../components/DetailLevelControl";
 import { AppResizablePanel, AppResizablePanelGroup } from "../../ui/ResizableSplit";
 import {
   BG_PAGE,
@@ -199,9 +202,12 @@ export function WritePage(): JSX.Element {
   });
 
   /** 当前选中标题的完整层级路径（根到当前节点）。 */
+  const headerItems = (): { id: string; title: string; current: boolean }[] =>
+    headerBreadcrumbItems(hierarchyPath(), String(book()?.title ?? ''), contentTitleVisible()) as Array<{ id: string; title: string; current: boolean }>;
   const hierarchyPath = (): { id: string; title: string }[] => {
     const nodes: any[] = Array.isArray(book()?.nodes) ? (book()!.nodes as any[]) : [];
     const target = selectedNodeId() || String(currentChapter()?.id ?? "");
+    if (target === BOOK_ROOT_NODE_ID) return [{ id: BOOK_ROOT_NODE_ID, title: String(book()?.title ?? "").trim() || "未命名" }];
     const findPath = (list: any[], trail: { id: string; title: string }[]): { id: string; title: string }[] | null => {
       for (const node of list) {
         if (node === null || typeof node !== "object") continue;
@@ -348,11 +354,11 @@ export function WritePage(): JSX.Element {
                       transform: [{ translateX: titleShift }],
                     }}
                   >
-                    <If when={hierarchyPath().length > 0} else={<Text style={{ fontFamily: UI_FONT, numberOfLines: 1, fontSize: FONT_LG, lineHeight: LH_LG, fontWeight: SECTION_TITLE_WEIGHT, color: INK_PRIMARY }}>{book()?.title || ""}</Text>}>
+                    <If when={headerItems().length > 0} else={<Text style={{ fontFamily: UI_FONT, numberOfLines: 1, fontSize: FONT_LG, lineHeight: LH_LG, fontWeight: SECTION_TITLE_WEIGHT, color: INK_PRIMARY }}>{book()?.title || ""}</Text>}>
                       <View style={{ flexDirection: "row", alignItems: "center", gap: 6, minWidth: 0, maxWidth: "100%" }}>
-                        <Each of={hierarchyPath()} key={(item: any) => String(item.id)}>
+                        <Each of={headerItems()} key={(item: any) => String(item.id) + "-" + (item.current ? "c" : "p")}>
                           {(item: any, index: any) => {
-                            const isCurrent = (): boolean => index() === hierarchyPath().length - 1;
+                            const isCurrent = (): boolean => Boolean(item().current);
                             return (
                               <>
                                 <If when={index() > 0}>
@@ -434,6 +440,7 @@ export function WritePage(): JSX.Element {
                   <AlignmentControl />
                   <TextSizeControl />
                   <ParagraphSpacingControl />
+                  <DetailLevelControl />
                   <AppButton
                     testID="writePolish"
                     accessibilityLabel="润色"

@@ -34,14 +34,48 @@ export const GLYPH_ALIGN_LEFT = `<path d="M15 12H3"/><path d="M17 18H3"/><path d
 export const GLYPH_ALIGN_CENTER = `<path d="M17 12H7"/><path d="M19 18H5"/><path d="M21 6H3"/>`;
 export const GLYPH_ALIGN_RIGHT = `<path d="M21 12H9"/><path d="M21 18H7"/><path d="M21 6H3"/>`;
 export const GLYPH_ALIGN_JUSTIFY = `<path d="M3 12h18"/><path d="M3 18h18"/><path d="M3 6h18"/>`;
-export const GLYPH_FONT_SM = `<polyline points="4 7 4 4 20 4 20 7"/><line x1="9" x2="15" y1="20" y2="20"/><line x1="12" x2="12" y1="4" y2="20"/>`;
-export const GLYPH_FONT_MD = `<polyline points="4 7 4 4 20 4 20 7"/><line x1="9" x2="15" y1="20" y2="20"/><line x1="12" x2="12" y1="4" y2="20"/>`;
-export const GLYPH_FONT_LG = `<polyline points="4 7 4 4 20 4 20 7"/><line x1="9" x2="15" y1="20" y2="20"/><line x1="12" x2="12" y1="4" y2="20"/>`;
-export const GLYPH_FONT_XL = `<polyline points="4 7 4 4 20 4 20 7"/><line x1="9" x2="15" y1="20" y2="20"/><line x1="12" x2="12" y1="4" y2="20"/>`;
-export const GLYPH_SPACING_TIGHT = `<path d="M12 22v-6"/><path d="M12 8V2"/><path d="M4 12H2"/><path d="M10 12H8"/><path d="M16 12h-2"/><path d="M22 12h-2"/><path d="m15 19-3-3-3 3"/><path d="m15 5-3 3-3-3"/>`;
-export const GLYPH_SPACING_STANDARD = `<rect width="14" height="6" x="5" y="16" rx="2"/><rect width="10" height="6" x="7" y="2" rx="2"/><path d="M2 12h20"/>`;
-export const GLYPH_SPACING_LOOSE = `<rect width="6" height="20" x="4" y="2" rx="2"/><rect width="6" height="20" x="14" y="2" rx="2"/>`;
+/** 文字大小图标：纯矢量 A 字（24×24 画布居中，字号档位越大 A 的高度越大；glyphUri 统一给描边色与线宽）。 */
+export function fontGlyphHeightForSize(size: number): number {
+  if (size <= 14) return 10;
+  if (size <= 16) return 12.5;
+  if (size <= 18) return 15;
+  return 17.5;
+}
+export function fontSizeGlyphInner(size: number): string {
+  const h = fontGlyphHeightForSize(size);
+  const w = h * 0.42;
+  const yT = Math.round((12 - h / 2) * 100) / 100;
+  const yB = Math.round((12 + h / 2) * 100) / 100;
+  const xL = Math.round((12 - w) * 100) / 100;
+  const xR = Math.round((12 + w) * 100) / 100;
+  const yC = Math.round((12 + h * 0.14) * 100) / 100;
+  const cw = Math.round((w * 0.64) * 100) / 100;
+  return '<path d="M' + xL + ' ' + yB + 'L12 ' + yT + 'L' + xR + ' ' + yB + 'M' + (12 - cw) + ' ' + yC + 'L' + (12 + cw) + ' ' + yC + '"/>';
+}
+export const GLYPH_FONT_SM = fontSizeGlyphInner(14);
+export const GLYPH_FONT_MD = fontSizeGlyphInner(16);
+export const GLYPH_FONT_LG = fontSizeGlyphInner(18);
+export const GLYPH_FONT_XL = fontSizeGlyphInner(20);
+
+/** 段落间距图标：三条横线 + 左侧上下箭头，线间距随紧(5) / 标准(7) / 松(9) 依次拉开。 */
+export function spacingLineYs(kind: 'tight' | 'standard' | 'loose'): [number, number, number] {
+  if (kind === 'tight') return [7, 12, 17];
+  if (kind === 'loose') return [3, 12, 21];
+  return [5, 12, 19];
+}
+export function spacingGlyphInner(kind: 'tight' | 'standard' | 'loose'): string {
+  const ys = spacingLineYs(kind);
+  const yT = ys[0];
+  const yB = ys[2];
+  const lines = ys.map((y) => 'M8 ' + y + 'H21').join('');
+  const arrow = 'M3.2 ' + yT + 'V' + yB + 'M1.5 ' + (yT + 1.6) + 'L3.2 ' + yT + 'L4.9 ' + (yT + 1.6) + 'M1.5 ' + (yB - 1.6) + 'L3.2 ' + yB + 'L4.9 ' + (yB - 1.6);
+  return '<path d="' + lines + arrow + '"/>';
+}
+export const GLYPH_SPACING_TIGHT = spacingGlyphInner('tight');
+export const GLYPH_SPACING_STANDARD = spacingGlyphInner('standard');
+export const GLYPH_SPACING_LOOSE = spacingGlyphInner('loose');
 export const GLYPH_PLUS = `<path d="M5 12h14"/><path d="M12 5v14"/>`;
+export const GLYPH_LAYERS = `<path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/>`;
 export const GLYPH_CHEVRON_DOWN = `<path d="m6 9 6 6 6-6"/>`;
 export const GLYPH_CHEVRON_RIGHT = `<path d="m9 18 6-6-6-6"/>`;
 export const GLYPH_LAYOUT = `<rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/>`;

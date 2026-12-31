@@ -27,7 +27,7 @@ test("日间模式打开详情抽屉：底板为完全不透明的白色而非�
     });
     await app.waitFor("id:shelfPage");
     await app.press(`id:shelfBook-${created.folder}`);
-    await app.waitFor("id:writeEditor");
+    await app.waitFor("id:renderedLayerView");
     await app.press("id:writeBoardOpen");
     await app.waitFor("id:boardNode-e1");
     await app.press("id:boardNode-e1");

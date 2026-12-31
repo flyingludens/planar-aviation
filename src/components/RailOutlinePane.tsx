@@ -21,6 +21,7 @@ import {
   pickDirectory,
   railOpen,
   railSidebarWidth,
+  selectBookRoot,
   removeNode,
   renameNode,
   saveNow,
@@ -382,6 +383,7 @@ export function RailOutlinePane(props: { animating?: () => boolean } = {}): JSX.
                     collapsed={() => directoryCollapsed()}
                     onToggle={toggleDirectory}
                     onAddChild={addRootNode}
+                    onOpenBook={() => selectBookRoot()}
                   />
                   <RailBookAuthor author={() => String(book()?.author ?? "")} />
                   <If

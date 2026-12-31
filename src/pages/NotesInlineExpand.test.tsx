@@ -25,7 +25,7 @@ async function openNotesForBook(home: string, folder: string, reducedMotion = fa
   });
   await app.waitFor("id:shelfPage");
   await app.press(`id:shelfBook-${folder}`);
-  await app.waitFor("id:writeEditor");
+  await app.waitFor("id:renderedLayerView");
   await app.press("id:writeNotesOpen");
   await app.waitFor("id:notesDialog");
   return app;

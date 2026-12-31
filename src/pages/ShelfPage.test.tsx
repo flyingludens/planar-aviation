@@ -3,6 +3,7 @@ import { join } from "path";
 import { randomUUID } from "crypto";
 import { createBook, readBook, writeBook } from "../data/store.js";
 import { ensureDir, pathExists, readTextFile, removePath, writeFileAtomic } from "../data/io.js";
+import { bodySourceValue as sourceValue } from "./source-test-helpers";
 
 const defaultLibraryOf = (home: string): string => join(home, ".dsh", "storywriting", "library");
 const SEEN_STORAGE = { "dsh.storywriting.welcomeSeen": "1" };
@@ -182,7 +183,7 @@ test("打开目录：选中单本书的文件夹直接切到该书所在书库�
     await app.waitUntil(() => !app.shows("id:filePickerDialog"));
     await app.waitFor("id:writePage");
     expect(app.texts()).toContain("单目录藏书");
-    expect(app.value("id:writeEditor")).toBe("单书目录里的正文");
+    expect(await sourceValue(app)).toBe("单书目录里的正文");
   } finally {
     await removePath(home, { recursive: true, force: true });
   }

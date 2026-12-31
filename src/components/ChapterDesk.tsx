@@ -3,11 +3,13 @@
  * 外盒宽 760 居中（屏幕 x=260），左右内边距 24 → 内容宽 712（x=284..996），与原版 st-desk 实测一致。
  * 章头行顶 104.5、高 36；下方 marginBottom 16 使正文框顶落在 156.5。
  */
-import type { InputRef, JSX } from "nsh";
+import type { JSX } from "nsh";
+import { Scrollbar } from "nsh/base";
+import { workspaceScrollNode } from "./workspace-scroll";
 import { Animated, AnimatedValue, Easing, Image, Text, View, cleanup, effect, keymap, signal, untracked } from "nsh";
 import { GradientRingImage } from "./GradientRingImage";
 import { DARK_PANEL_BORDER } from "./ui-tokens";
-import { Button, Input } from "nsh/base";
+
 import {
   acceptProposal,
   aiBusy,
@@ -19,7 +21,6 @@ import {
   currentChapter,
   workspaceNode,
   workspaceText,
-  updateNodeText,
   dockOpen,
   lastError,
   notice,
@@ -30,8 +31,6 @@ import {
   askSelection,
   askContinue,
   editorSelection,
-  editorAlign,
-  setEditorSelection,
   clearEditorSelection,
   scan,
   setDockOpen,
@@ -49,6 +48,9 @@ import {
   findOpen,
   openFind,
   clearTransientError,
+  activeDetailDepth,
+  isCodeLayerOpen,
+  resetDetailView,
 } from "../store";
 import { glyphUri } from "./chrome-glyphs";
 import { editorRef } from "./editor-ref";
@@ -58,7 +60,11 @@ import { ChatComposerBox, ProposalDockBox } from "./ProposalDockPane";
 import { AiThinkingRow } from "./AiThinkingRow";
 import { svgUri } from "./canvas-svgs";
 import { ScanDockPane } from "./ScanDockPane";
-import { CompositeWorkspace, WorkspaceHeadingRail } from "./CompositeWorkspace";
+import { WorkspaceHeadingRail } from "./WorkspaceHeadingRail";
+import { RenderedLayerView } from "./RenderedLayerView";
+import { CodeLayerEditor } from "./CodeLayerEditor";
+import { DetailLayerStack } from "./DetailLayerStack";
+import { ROOT_LAYER_DEPTH } from "../../domain/detail-layers.js";
 import {
   inkOverlayColor,
   SELECTION_BG,
@@ -192,6 +198,7 @@ export function ChapterDesk(): JSX.Element {
       if (id !== lastChapterId) {
         lastChapterId = id;
         clearEditorSelection();
+        resetDetailView();
       }
     });
   });
@@ -265,7 +272,7 @@ export function ChapterDesk(): JSX.Element {
   keymap.bind("mod+s", () => {
     if (!editorFocused() || onPanel()) return;
     void saveNow();
-  }, { when: "always" });
+  }, { when: "always", overFocused: true });
   const focusEditor = (): void => {
     editorFocused.set(true);
   };
@@ -295,7 +302,7 @@ export function ChapterDesk(): JSX.Element {
   keymap.bind("mod+f", () => {
     if (finding()) closeFindAndFocus();
     else if (textOf() !== "") openFind();
-  });
+  }, { when: "always", overFocused: true });
   keymap.bind("escape", () => {
     if (finding()) {
       closeFindAndFocus();
@@ -303,7 +310,7 @@ export function ChapterDesk(): JSX.Element {
     }
     if (scan() !== null || activeProposal() !== null) setDockOpen(false);
     if (chat() !== null && chat().open) closeChatComposer();
-  }, { when: "always" });
+  }, { when: "always", overFocused: true });
 
  const dockOpacity = new AnimatedValue(1);
   let lastBoxOpen = showBox();
@@ -577,45 +584,11 @@ export function ChapterDesk(): JSX.Element {
         <View style={wsNode() === undefined ? { width: "100%", padding: 12 } : { display: "none" }}>
           {wsNode() === undefined ? <View testID="writeEmpty"><Text style={{ fontSize: 13, lineHeight: 20, color: INK_TERTIARY }}>还没有章节，先新建一章。</Text></View> : null}
         </View>
-        <If when={wsNode() !== undefined && !wsHasChildren()}>
-          <Input
-            testID="writeEditor"
-            autoFocus
-            ref={(node: InputRef) => { editorRef.node = node; }}
-            value={textOf()}
-            onFocus={focusEditor}
-            onBlur={blurEditor}
-            onChange={(e) => {
-              const node = wsNode();
-              if (node !== undefined) updateNodeText(String(node.id), e.value);
-            }}
-            onSelectionChange={(e: { start: number; end: number }) => setEditorSelection(e.start, e.end)}
-            multiline
-            style={{
-              flex: 1,
-              minHeight: 0,
-              width: "100%",
-              fontSize: typography().fontSize,
-              lineHeight: typography().fontSize * typography().lineHeight,
-              fontWeight: 400,
-              fontFamily: UI_FONT,
-              fontSmoothing: "antialiased",
-              color: INK_PRIMARY,
-              textAlign: editorAlign(),
-              backgroundColor: "transparent",
-              borderWidth: 0,
-              borderRadius: 0,
-              paddingTop: 0,
-              paddingBottom: 0,
-              paddingLeft: 0,
-              paddingRight: 11,
-              caretColor: INK_PRIMARY,
-                    selectionColor: SELECTION_BG,
-            }}
-          />
+        <If when={isCodeLayerOpen()}>
+          <CodeLayerEditor onFocusChange={(focused) => { if (focused) focusEditor(); else blurEditor(); }} />
         </If>
-        <If when={wsHasChildren()}>
-          <CompositeWorkspace />
+        <If when={!isCodeLayerOpen() && wsNode() !== undefined}>
+          <RenderedLayerView />
         </If>
       </View>
 
@@ -624,6 +597,17 @@ export function ChapterDesk(): JSX.Element {
       {widthHandle("right")}
     </View>
     <WorkspaceHeadingRail leftGutterWidth={() => Math.max(0, (widthHostW() - typography().width) / 2)} />
+    <DetailLayerStack />
+    <If when={workspaceScrollNode() !== null}>
+      <Scrollbar
+        testID="pageSideScrollbar"
+        scroll={workspaceScrollNode() ?? undefined}
+        mode="always"
+        minThumbLength={36}
+        thumbStyle={{ backgroundColor: isLightPalette() ? "#c8ccd2" : "#434750", borderRadius: 999 }}
+        style={{ position: "absolute", top: 16, bottom: 16, right: 2, width: 10, zIndex: 50, backgroundColor: "transparent", padding: 1 }}
+      />
+    </If>
     </View>
   );
 }

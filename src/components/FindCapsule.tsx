@@ -9,6 +9,9 @@ import { Button, Input } from "nsh/base";
 import {
   closeFind,
   workspaceText,
+  isCodeLayerOpen,
+  workspaceCodeFormat,
+  workspaceLevelRenderSource,
   findHitIndex,
   findOpen,
   findQuery,
@@ -20,6 +23,7 @@ import {
 import { activeExpandable, clearExpandable, requestExpandable } from "../../ui/expandable-coordinator";
 import { findMatches } from "./editor-constants";
 import { editorRef } from "./editor-ref";
+import { renderedPlainText } from "./rendered-markdown";
 import { IconButton, tipNode } from "./ui-buttons";
 import {
   GLYPH_ARROW_DOWN,
@@ -130,7 +134,8 @@ export function FindCapsule(): JSX.Element {
 
   const hits = (): { start: number; end: number }[] => {
     if (!findOpen()) return [];
-    return findMatches(chapterText(), findQuery());
+    const basis = isCodeLayerOpen() ? chapterText() : renderedPlainText(workspaceLevelRenderSource(), workspaceCodeFormat());
+    return findMatches(basis, findQuery());
   };
 
   const closeAndFocus = (): void => {
@@ -151,7 +156,7 @@ export function FindCapsule(): JSX.Element {
     const hit = list[next];
     setEditorSelection(hit.start, hit.end);
     const node = editorRef.node;
-    if (node !== null) {
+    if (node !== null && isCodeLayerOpen()) {
       node.focus();
       node.setSelection(hit.start, hit.end);
     }

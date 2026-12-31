@@ -89,7 +89,7 @@ test("调查板卡片悬停：边框线宽恒定 1px、主面板单线边框配�
     });
     await app.waitFor("id:shelfPage");
     await app.press(`id:shelfBook-${folder}`);
-    await app.waitFor("id:writeEditor");
+    await app.waitFor("id:renderedLayerView");
     await app.waitFor("id:writeMainFrame");
     const mainBox = app.layout("id:writeMainColumn")!;
     const mainFrameBox = app.layout("id:writeMainFrame")!;
@@ -148,7 +148,7 @@ test("会话输入框边框：使用干净 BORDER_EDGE 1px 单线边框、16px �
     });
     await app.waitFor("id:shelfPage");
     await app.press(`id:shelfBook-${folder}`);
-    await app.waitFor("id:writeEditor");
+    await app.waitFor("id:renderedLayerView");
     if (!app.shows("id:aiDock")) await app.press("id:writeChatOpen");
     await app.waitFor("id:aiDock");
     await app.waitFor("id:aiDockGradRing");

@@ -14,7 +14,9 @@ import { createEventLog } from './events.js'
 import { createModelRuntime } from './model-runtime.js'
 import { createWebSearch } from './web-search.js'
 
-export const APP_VERSION = '0.1.0'
+import nshManifest from '../../nsh.json'
+
+export const APP_VERSION = String(nshManifest?.version || '0.1.0')
 
 const nullProvider = {
   async listProviders() { return [] },

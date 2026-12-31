@@ -69,10 +69,10 @@ test("主页面章标题字重为 400 不加粗，设置页标题距顶与左侧
     });
     await app.waitFor("id:shelfPage");
     await app.press("id:shelfBook-" + folder);
-    await app.waitFor("id:writeEditor");
+    await app.waitFor("id:renderedLayerView");
     await app.press("id:writeNode-part");
-    await app.waitFor("id:workspaceComposite");
-    expect(app.spanStyle("text:第一卷 雾港").fontWeight).toBe(400);
+    await app.waitFor("id:renderedLayerView");
+    expect(app.spanStyle("id:renderedLayerView >> text:第一卷 雾港").fontWeight).toBe(400);
 
     await openSettingsDialog(app);
     const titleBox = app.layout("id:settingsPageTitle")!;
@@ -109,7 +109,7 @@ test("打开目录选择窗标题栏有底部发丝分界线且背景统一", as
     });
     await app.waitFor("id:shelfPage");
     await app.press("id:shelfBook-" + folder);
-    await app.waitFor("id:writeEditor");
+    await app.waitFor("id:renderedLayerView");
     if (!app.shows("id:rail-open")) {
       await app.press("id:writeRailToggle");
       await app.waitFor("id:rail-open");
@@ -135,7 +135,7 @@ test("上下文弹窗日间：内卡不透明白底、标题深墨高对比；�
     });
     await app.waitFor("id:shelfPage");
     await app.press("id:shelfBook-" + folder);
-    await app.waitFor("id:writeEditor");
+    await app.waitFor("id:renderedLayerView");
 
     await openContextPanel(app);
     await app.waitFor("id:contextDetailCard");
@@ -179,7 +179,7 @@ test("夜间模式不沾染日间彩色边框与玻璃环：三处保留原生�
     expect(hoverShelfBg.length).toBeGreaterThan(0);
     await app.hover("text:新建一本书");
     await app.press("id:shelfBook-" + folder);
-    await app.waitFor("id:writeEditor");
+    await app.waitFor("id:renderedLayerView");
     if (!app.shows("id:aiDock")) { try { await app.press("id:writeChatOpen"); } catch {} }
     await app.waitFor("id:aiDock");
 
@@ -223,7 +223,7 @@ test("独立弹窗（导出书籍）外框：深色保留清晰内缩圆角边�
     });
     await app.waitFor("id:shelfPage");
     await app.press("id:shelfBook-" + folder);
-    await app.waitFor("id:writeEditor");
+    await app.waitFor("id:renderedLayerView");
     if (!app.shows("id:rail-export")) {
       await app.press("id:writeRailToggle");
       await app.waitFor("id:rail-export");
@@ -288,7 +288,7 @@ test("文字颜色深浅自适应：关于页四行文字在深色为浅色高�
     });
     await app.waitFor("id:shelfPage");
     await app.press("id:shelfBook-" + folder);
-    await app.waitFor("id:writeEditor");
+    await app.waitFor("id:renderedLayerView");
     if (!app.shows("id:rail-about")) await app.press("id:writeRailToggle");
     await app.press("id:rail-about");
     await app.waitFor("id:aboutDialog");

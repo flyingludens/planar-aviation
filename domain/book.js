@@ -9,6 +9,8 @@ import { newId } from './ids.js'
 import { BOOK_SCHEMA_VERSION, NODE_LEVELS, NODE_STATUSES, emptyBoard } from './schema.js'
 import { normalizeMosaic } from './board.js'
 import { flattenLeaves } from './tree.js'
+import { normalizeDetailLayers } from './detail-layers.js'
+import { normalizeCodeFormat } from './document-renderers.js'
 
 const str = (v) => (typeof v === 'string' ? v : '')
 export const DEFAULT_BOOK_AUTHOR = 'flyingludens'
@@ -81,6 +83,8 @@ function normalizeNode(raw, depth = 0) {
     status: pick(raw.status, NODE_STATUSES, 'todo'),
     text: legacyText(raw),
     summary: str(raw.summary),
+    detailLayers: normalizeDetailLayers(raw.detailLayers),
+    codeFormat: normalizeCodeFormat(raw.codeFormat),
     children,
   }
 }
@@ -106,7 +110,7 @@ function normalizeTree(raw) {
   const volumeId = chapters.some((chapter) => chapter.id === 'volume-default') ? newId('v') : 'volume-default'
   return uniqueTreeIds([{
     id: volumeId, title: '', level: 'volume', status: 'writing',
-    text: '', summary: '', children: chapters,
+    text: '', summary: '', detailLayers: [], children: chapters,
   }])
 }
 

@@ -155,8 +155,8 @@ export function RailNodeRow(props: RailNodeRowProps): JSX.Element {
   };
 
   const pressName = (): void => {
+    // 点标题行只做选中；折叠/展开子项只由左侧 caret 按钮承担。
     selectThis();
-    if (props.entry().hasChildren) props.onToggleFold({ id });
   };
 
   const leading = (): JSX.Element => {
@@ -176,7 +176,9 @@ export function RailNodeRow(props: RailNodeRowProps): JSX.Element {
     return (
       <View
         testID={"railCaret-" + id}
+        role="button"
         accessibilityLabel={collapsed ? "展开" : "折叠"}
+        onPress={() => { if (!isEditing()) props.onToggleFold({ id }); }}
         style={{
           width: RAIL_CARET_SIZE,
           height: RAIL_CARET_SIZE,

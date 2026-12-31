@@ -14,10 +14,25 @@ import * as contextCopiesData from "./data/context-copies.js";
 import * as writingStylesData from "./data/writing-styles.js";
 import * as boardData from "./data/board-ops.js";
 import { listEvents } from "./data/runtime.js";
-import { checkAppUpdate, installAppUpdate } from "./data/updates.js";
+import { checkAppUpdate, installAppUpdate, downloadAppUpdate, cancelAppUpdateDownload, applyDownloadedAppUpdate, openAppUpdatePage } from "./data/updates.js";
 import { flattenLeaves, findNode, mapNode, pathToNode, removeNode as removeFromTree } from "../domain/tree.js";
 import { statusAfterText } from "../domain/book.js";
 import { composeWorkspaceView, workspaceBlocks as buildWorkspaceBlocks, workspaceTargetNode } from "../domain/workspace.js";
+import {
+  ROOT_LAYER_DEPTH,
+  composeDetailPieces,
+  mergeLayerForSelection,
+  flattenDetailLayers,
+  layerDepth,
+  maxLayerDepth,
+  shiftRootAnchorsAfterEdit,
+  updateLayerEntryText,
+  piecesPlainText,
+} from "../domain/detail-layers.js";
+import { normalizeCodeFormat } from "../domain/document-renderers.js";
+import { composeBaseCodeSourcePieces, composeContainerLayerPieces, parseMarkdownHeadingSections, reconcileCodeLayerEdit } from "../domain/code-layer-model.js";
+import { parseCodeTypography } from "../domain/code-style.js";
+import { planLayerPlainEdit } from "../domain/layer-rich-blocks.js";
 import { newId } from "../domain/ids.js";
 import { createEntity, emptyBoard, patchEntity, removeEntity } from "../domain/board.js";
 import { hashText } from "../domain/hash.js";
@@ -130,6 +145,36 @@ const proposalSignal = signal<any | null>(null);
 const editorSelectionSignal = signal<{ start: number; end: number }>({ start: 0, end: 0 });
 /** 编辑器是否报告过选区。没有报告过时，续写从章尾开始，不把默认的 0 当成“光标在开头”。 */
 const editorSelectionKnownSignal = signal<boolean>(false);
+/** 当前查看的描写精细度层级：1 为最上层原文层，2 起为更精细的层级视图。 */
+const activeDetailDepthSignal = signal<number>(ROOT_LAYER_DEPTH);
+const codeLayerOpenSignal = signal<boolean>(false);
+export const BOOK_ROOT_NODE_ID = "__book_root__";
+const contentTitleVisibleSignal = signal<boolean>(true);
+const displayFontSizeOverrideSignal = signal<number | null>(null);
+const displayLineHeightOverrideSignal = signal<number | null>(null);
+export function displayFontSizeOverride(): number | null { return displayFontSizeOverrideSignal(); }
+export function displayLineHeightOverride(): number | null { return displayLineHeightOverrideSignal(); }
+export function setDisplayFontSizeOverride(v: number | null): void { displayFontSizeOverrideSignal.set(v); }
+export function setDisplayLineHeightOverride(v: number | null): void { displayLineHeightOverrideSignal.set(v); }
+export function contentTitleVisible(): boolean {
+  return contentTitleVisibleSignal();
+}
+export function setContentTitleVisible(v: boolean): void {
+  if (contentTitleVisibleSignal() !== Boolean(v)) contentTitleVisibleSignal.set(Boolean(v));
+}
+export function selectBookRoot(): void {
+  selectedNodeIdSignal.set(BOOK_ROOT_NODE_ID);
+  codeLayerOpenSignal.set(false);
+  activeDetailDepthSignal.set(ROOT_LAYER_DEPTH);
+  contentTitleVisibleSignal.set(true);
+  displayFontSizeOverrideSignal.set(null);
+  displayLineHeightOverrideSignal.set(null);
+  detailPendingAnchorSignal.set(null);
+  clearEditorSelection();
+}
+/** 当前编辑器里待扩写的选段锚点：手动「新增层级」与「AI 生成」共用这一份数据。 */
+const detailPendingAnchorSignal = signal<{ nodeId: string; parentId: string; anchorStart: number; anchorEnd: number; text: string } | null>(null);
+let detailAiRequestSeq = 0;
 const aiErrorSignal = signal<string>("");
 const aiBusySignal = signal<boolean>(false);
 const scanSignal = signal<any | null>(null);
@@ -321,6 +366,9 @@ export function currentChapter(): any | undefined {
 /** 工作区当前对应的目录节点：选中项优先（可为容器或叶子），回退当前叶子章。 */
 export function workspaceNode(): any | undefined {
   const current = bookSignal();
+  if (current !== null && selectedNodeIdSignal() === BOOK_ROOT_NODE_ID) {
+    return { id: BOOK_ROOT_NODE_ID, title: String(current.title ?? ''), level: 'book', text: '', children: Array.isArray(current.nodes) ? current.nodes : [], detailLayers: [] };
+  }
   return workspaceTargetNode(current?.nodes, selectedNodeIdSignal(), chapterIdSignal());
 }
 
@@ -525,6 +573,8 @@ export async function openBook(folder: string): Promise<void> {
     settingsOpenSignal.set(false);
     const loaded = bookRecord.book ?? null;
     bookSignal.set(loaded);
+    displayFontSizeOverrideSignal.set(null);
+    displayLineHeightOverrideSignal.set(null);
     bookTokenSignal.set(typeof bookRecord.token === "string" ? bookRecord.token : "");
     boardTokenSignal.set(typeof bookRecord.boardToken === "string" ? bookRecord.boardToken : "");
     currentFolderSignal.set(folder);
@@ -668,6 +718,12 @@ function commitNodes(nodes: any[], immediate: boolean): void {
 
 export function selectNode(id: string): void {
   selectedNodeIdSignal.set(id);
+  codeLayerOpenSignal.set(false);
+  contentTitleVisibleSignal.set(true);
+  displayFontSizeOverrideSignal.set(null);
+  displayLineHeightOverrideSignal.set(null);
+  activeDetailDepthSignal.set(ROOT_LAYER_DEPTH);
+  detailPendingAnchorSignal.set(null);
   const current = bookSignal();
   const chapters = Array.isArray(current?.chapters) ? current.chapters : [];
   if (chapters.some((c: any) => c.id === id)) chapterIdSignal.set(id);
@@ -677,10 +733,12 @@ export function selectNode(id: string): void {
 export function updateNodeText(nodeId: string, text: string): any | null {
   const current = bookSignal();
   if (current === null) return null;
+  const nextText = String(text ?? "");
   const nodes = mapNode(current.nodes, nodeId, (node: any) => ({
     ...node,
-    text,
-    status: statusAfterText(text, node.status),
+    text: nextText,
+    detailLayers: shiftRootAnchorsAfterEdit(node.detailLayers, String(node.text ?? ""), nextText),
+    status: statusAfterText(nextText, node.status),
   }));
   const next = { ...current, nodes, chapters: flattenLeaves(nodes) };
   updateBook(next);
@@ -690,6 +748,490 @@ export function updateNodeText(nodeId: string, text: string): any | null {
 /** 工作区分块列表：选中容器时返回标题块（带层级）与各节点正文块，供分块编辑器渲染。 */
 export function workspaceBlockList(): Array<{ kind: "title" | "body"; nodeId: string; text: string; level: number }> {
   return buildWorkspaceBlocks(workspaceNode()) as Array<{ kind: "title" | "body"; nodeId: string; text: string; level: number }>;
+}
+
+/** 分隔相邻正文节点的段落间隔片段：不对应任何来源锚点，选区落在其上时不建立新层级。 */
+function detailSeparatorPiece(ownerNodeId: string): any {
+  return { ownerNodeId, text: "\n\n", fieldEntryId: "", anchorParentId: "__detail_sep__", anchorOffset: 0, sourceDepth: 1, isSeparator: true };
+}
+
+function workspaceNodeIdsInOrder(): string[] {
+  const ws = workspaceNode();
+  if (ws === undefined) return [];
+  const ids: string[] = [];
+  const push = (id: string): void => { if (id !== "" && !ids.includes(id)) ids.push(id); };
+  push(String(ws.id ?? ""));
+  for (const b of workspaceBlockList()) if (b.kind === "body") push(String(b.nodeId));
+  return ids;
+}
+
+/** 当前工作区在目标显示层级下按顺序拼接的片段列表（每个片段带 ownerNodeId 指明归属节点）。 */
+export function composeWorkspaceDetailPieces(targetDepth: number = activeDetailDepthSignal()): any[] {
+  const current = bookSignal();
+  if (current === null) return [];
+  const groups: any[][] = [];
+  for (const id of workspaceNodeIdsInOrder()) {
+    const n = findNode(current.nodes, id);
+    if (n === undefined) continue;
+    const pieces = composeDetailPieces(String(n.text ?? ""), n.detailLayers ?? [], targetDepth, id);
+    if (pieces.length > 0) groups.push(pieces);
+  }
+  const out: any[] = [];
+  groups.forEach((group, idx) => {
+    if (idx > 0) out.push(detailSeparatorPiece(String(group[0]?.ownerNodeId ?? "")));
+    out.push(...group);
+  });
+  return out;
+}
+
+export function activeDetailDepth(): number {
+  return activeDetailDepthSignal();
+}
+
+export function maxWorkspaceDetailDepth(): number {
+  const current = bookSignal();
+  if (current === null) return ROOT_LAYER_DEPTH;
+  let max = ROOT_LAYER_DEPTH;
+  for (const id of workspaceNodeIdsInOrder()) {
+    const n = findNode(current.nodes, id);
+    if (n !== undefined) max = Math.max(max, maxLayerDepth(n.detailLayers));
+  }
+  return max;
+}
+
+export function detailPendingAnchor(): { nodeId: string; parentId: string; anchorStart: number; anchorEnd: number; text: string } | null {
+  return detailPendingAnchorSignal();
+}
+
+export function hasDetailPendingAnchor(): boolean {
+  const a = detailPendingAnchorSignal();
+  return a !== null && a.text.trim() !== "";
+}
+
+export function reportDetailRootSelection(nodeId: string, start: number, end: number, fullRootText: string): void {
+  const text = String(fullRootText ?? "");
+  const s = Math.max(0, Math.min(text.length, Math.trunc(start) || 0));
+  const e = Math.max(s, Math.min(text.length, Math.trunc(end) || 0));
+  const slice = text.slice(s, e);
+  if (slice.trim() === "") {
+    if (detailPendingAnchorSignal() !== null) detailPendingAnchorSignal.set(null);
+    return;
+  }
+  detailPendingAnchorSignal.set({ nodeId, parentId: "", anchorStart: s, anchorEnd: e, text: slice });
+}
+
+export function reportDetailRichAnchor(anchor: { nodeId: string; parentId: string; anchorStart: number; anchorEnd: number; text: string } | null): void {
+  if (anchor === null || anchor.text.trim() === "") {
+    if (detailPendingAnchorSignal() !== null) detailPendingAnchorSignal.set(null);
+    return;
+  }
+  detailPendingAnchorSignal.set(anchor);
+}
+
+export function draftFromRichMapped(mapped: { ownerNodeId: string; anchorParentId: string; anchorStart: number; anchorEnd: number } | null): DetailAnchorDraft | null {
+  if (mapped === null || mapped.anchorParentId === "__detail_sep__") return null;
+  const current = bookSignal();
+  const n = current === null ? undefined : findNode(current.nodes, mapped.ownerNodeId);
+  if (n === undefined) return null;
+  const src = sourceTextForAnchor(n, mapped.anchorParentId);
+  const slice = src.slice(mapped.anchorStart, mapped.anchorEnd);
+  if (slice.trim() === "") return null;
+  return { nodeId: mapped.ownerNodeId, parentId: mapped.anchorParentId, anchorStart: mapped.anchorStart, anchorEnd: mapped.anchorEnd, text: slice };
+}
+
+export function reportDetailRichMappedAnchor(mapped: { ownerNodeId: string; anchorParentId: string; anchorStart: number; anchorEnd: number } | null): void {
+  reportDetailRichAnchor(draftFromRichMapped(mapped));
+}
+
+export function clearDetailPendingAnchor(): void {
+  detailPendingAnchorSignal.set(null);
+}
+
+export function setActiveDetailDepth(depth: number): void {
+  const max = maxWorkspaceDetailDepth();
+  const next = Math.max(ROOT_LAYER_DEPTH, Math.min(max, Math.trunc(Number(depth)) || ROOT_LAYER_DEPTH));
+  codeLayerOpenSignal.set(false);
+  activeDetailDepthSignal.set(next);
+  contentTitleVisibleSignal.set(true);
+  displayFontSizeOverrideSignal.set(null);
+  displayLineHeightOverrideSignal.set(null);
+  detailPendingAnchorSignal.set(null);
+  clearEditorSelection();
+}
+
+export function isCodeLayerOpen(): boolean {
+  return codeLayerOpenSignal();
+}
+
+
+export function openCodeLayer(): void {
+  detailPendingAnchorSignal.set(null);
+  clearEditorSelection();
+  contentTitleVisibleSignal.set(false);
+  codeLayerOpenSignal.set(true);
+}
+
+export function workspaceCodeFormat(): string {
+  return normalizeCodeFormat(workspaceNode()?.codeFormat);
+}
+
+export function setNodeCodeFormat(nodeId: string, format: string): void {
+  const current = bookSignal();
+  if (current === null) return;
+  const nextFormat = normalizeCodeFormat(format);
+  const nodes = mapNode(current.nodes, nodeId, (node: any) => ({ ...node, codeFormat: nextFormat }));
+  commitNodes(nodes, true);
+}
+
+let cachedTreeNodesRef: any = null;
+let cachedTreeDepthMap = new Map<string, number>();
+function treeHeadingDepthMap(): Map<string, number> {
+  const nodes = bookSignal()?.nodes ?? [];
+  if (nodes === cachedTreeNodesRef) return cachedTreeDepthMap;
+  const m = new Map<string, number>();
+  const walk = (list: any[], d: number) => { for (const n of list ?? []) { m.set(String(n.id), d); walk(n.children ?? [], d + 1); } };
+  walk(nodes, 1);
+  cachedTreeNodesRef = nodes;
+  cachedTreeDepthMap = m;
+  return m;
+}
+
+/** 节点在整本书树中的固定标题深度（根级 1 -> #，第 2 级 2 -> ##，第 3 级 3 -> ###），不因当前选中哪个节点而改变。 */
+export function nodeTreeHeadingDepth(nodeId: string): number {
+  return treeHeadingDepthMap().get(String(nodeId)) ?? 1;
+}
+
+/** 统一 Markdown 源：数字层 TextView 与编码层共用同一组合器，标题 # 级别固定按全书树深度。 */
+export function workspaceLevelRenderSource(): string {
+  const ws = workspaceNode();
+  const current = bookSignal();
+  if (ws === undefined || current === null) return "";
+  return piecesPlainText(composeContainerLayerPieces(ws, (id: string) => findNode(current.nodes, id), activeDetailDepthSignal(), true, nodeTreeHeadingDepth));
+}
+
+/** 编码层源片段：所有节点类型与数字层共用同一个组合器与同一套固定标题层级，深度默认取正上方最高数字层。 */
+export function codeLayerSourcePieces(): any[] {
+  const ws = workspaceNode();
+  const current = bookSignal();
+  if (ws === undefined || current === null) return [];
+  // 编码层源码是文档存储的真实源（title 与 text），只用固定全书标题深度，不读查看层级、maxDepth 或字段切片。
+  const children = Array.isArray(ws.children) ? ws.children : [];
+  if (children.length === 0) return composeBaseCodeSourcePieces(String(ws.title ?? ''), String(ws.text ?? ''), nodeTreeHeadingDepth(String(ws.id)), String(ws.id));
+  return composeContainerLayerPieces(ws, (id: string) => findNode(current.nodes, id), ROOT_LAYER_DEPTH, true, nodeTreeHeadingDepth);
+}
+
+/** 当前数字层对应的片段组合（第 1 层为底稿正文，第 N>=2 层为目标层字段覆盖后的片段，含字段归属标记供高亮与局部回写）。 */
+export function workspaceLayerPieces(): any[] {
+  const ws = workspaceNode();
+  const current = bookSignal();
+  if (ws === undefined || current === null) return [];
+  return composeContainerLayerPieces(ws, (id: string) => findNode(current.nodes, id), activeDetailDepthSignal(), true, nodeTreeHeadingDepth);
+}
+
+/** 数字层富文本一次输入的局部回写：字段段写回字段 text，底稿段局部改 node.text 并平移其余锚点，绝不整段截断覆盖。 */
+export function applyLayerRichPlainEdit(locatedSegs: any[], prevPlain: string, nowPlain: string): { applied: boolean; opsCount: number } {
+  const current = bookSignal();
+  if (current === null) return { applied: false, opsCount: 0 };
+  const readBacking = (seg: any): string => {
+    if (seg.headingNodeId) {
+      const n = findNode(current.nodes, String(seg.headingNodeId));
+      return n ? String(n.title ?? "") : "";
+    }
+    const n = findNode(current.nodes, String(seg.ownerNodeId));
+    if (!n) return "";
+    const entryId = seg.fieldEntryId !== "" ? seg.fieldEntryId : seg.anchorParentId;
+    if (entryId !== "") {
+      const hit = flattenDetailLayers(n.detailLayers).find((e: any) => e.id === entryId) as any;
+      if (hit) return String(hit.text !== "" ? hit.text : (hit.anchorText ?? ""));
+    }
+    return String(n.text ?? "");
+  };
+  const plan = planLayerPlainEdit(locatedSegs, prevPlain, nowPlain, readBacking);
+  if (!plan.changed || plan.ops.length === 0) return { applied: false, opsCount: 0 };
+  const byNode = new Map<string, any[]>();
+  for (const op of plan.ops) {
+    const list = byNode.get(op.nodeId) ?? [];
+    list.push(op);
+    byNode.set(op.nodeId, list);
+  }
+  let nodes = current.nodes;
+  for (const [nodeId, ops] of byNode.entries()) {
+    nodes = mapNode(nodes, nodeId, (n: any) => {
+    let nextText = String(n.text ?? "");
+    let nextTitle = String(n.title ?? "");
+    let layers = n.detailLayers ?? [];
+    for (const op of ops) {
+      if (op.kind === "title" && op.text.trim() !== "") nextTitle = op.text;
+      else if (op.kind === "root") nextText = op.text;
+      else if (op.kind === "field") layers = updateLayerEntryText(layers, op.entryId, op.text);
+    }
+    const rootChanged = nextText !== String(n.text ?? "");
+    return {
+      ...n,
+      title: nextTitle,
+      text: nextText,
+      detailLayers: rootChanged ? shiftRootAnchorsAfterEdit(layers, String(n.text ?? ""), nextText) : layers,
+      status: rootChanged ? statusAfterText(nextText, n.status) : n.status,
+    };
+    });
+  }
+  commitNodes(nodes, false);
+  return { applied: true, opsCount: plan.ops.length };
+}
+
+export function codeLayerSourceText(): string {
+  return piecesPlainText(codeLayerSourcePieces());
+}
+
+/** 把编码层的一次编辑写回对应最高层字段或章节正文；跨结构标题分隔的改动返回 false 由视图回退。 */
+export function applyCodeLayerEdit(nowPlain: string): boolean {
+  const pieces = codeLayerSourcePieces();
+  const res = reconcileCodeLayerEdit(pieces, nowPlain, (id: string) => {
+    const current = bookSignal();
+    const n = current === null ? undefined : findNode(current.nodes, id);
+    return String(n?.text ?? "");
+  }, String(workspaceNode()?.id ?? ""));
+  const ws = workspaceNode();
+  if (res.accepted) {
+    if (res.fieldUpdates.length > 0) syncDetailLayerTexts(res.fieldUpdates);
+    for (const u of res.titleUpdates || []) { if (String(u.title).trim() !== '') renameNode(u.nodeId, u.title); }
+    for (const u of res.nodeTextUpdates) updateNodeText(u.nodeId, u.text);
+    return true;
+  }
+
+  // 叶子节点整体重写（如全选替换源码）回退：剥离首行可选标题行后写回正文，不跨章串写、不静默丢字
+  if (ws !== undefined && (!Array.isArray(ws.children) || ws.children.length === 0)) {
+    let bodyText = nowPlain;
+    if (/^#{1,6} /.test(nowPlain)) {
+      const nl = nowPlain.indexOf('\n');
+      const headTitle = (nl < 0 ? nowPlain : nowPlain.slice(0, nl)).replace(/^#{1,6} /, '').trim();
+      bodyText = nl < 0 ? '' : nowPlain.slice(nl + 1).replace(/^\n/, '');
+      if (headTitle !== '' && headTitle !== String(ws.title ?? '')) renameNode(String(ws.id), headTitle);
+    }
+    updateNodeText(String(ws.id), bodyText);
+    return true;
+  }
+  return false;
+}
+
+/** 上层富文本内容编辑回写：正文内容写回 node.text（及子节点 text），frontmatter 格式参数块原样保留不被上层吃掉。 */
+export function applyUpperRichMarkdownEdit(markdownFromRich: string): void {
+  const ws = workspaceNode();
+  if (ws === undefined) return;
+  const md = String(markdownFromRich ?? '').trimEnd();
+  const { sections } = parseMarkdownHeadingSections(md);
+  const curRaw = String(ws.text ?? '');
+  const withFm = (body: string, rawBase: string) => {
+    const f = parseCodeTypography(rawBase).frontmatter || parseCodeTypography(curRaw).frontmatter;
+    return f !== '' ? f + '\n\n' + body : body;
+  };
+  const children = Array.isArray(ws.children) ? ws.children : [];
+  if (children.length === 0) {
+    let body = md;
+    if (sections.length > 0) {
+      const first = sections[0];
+      if (first.title !== '' && first.title !== String(ws.title ?? '')) renameNode(String(ws.id), first.title);
+      body = first.body;
+    }
+    updateNodeText(String(ws.id), withFm(body, curRaw));
+    return;
+  }
+  const targets: any[] = [];
+  let startIdx = 0;
+  if (sections.length > 0 && sections[0].title === String(ws.title ?? '')) { targets.push(ws); startIdx = 0; }
+  else { startIdx = 0; }
+  const collect = (n: any) => { for (const c of (Array.isArray(n.children) ? n.children : [])) { targets.push(c); collect(c); } };
+  collect(ws);
+  const rootIncluded = sections.length > 0 && sections[0].title === String(ws.title ?? '');
+  const secOffset = rootIncluded ? 0 : 1;
+  for (let ti = 0; ti < targets.length; ti += 1) {
+    const si = rootIncluded ? ti : ti + 1;
+    const sec = sections[si];
+    if (!sec) break;
+    const target = targets[ti];
+    const nextBody = withFm(sec.body, String(target.text ?? ''));
+    if (nextBody !== String(target.text ?? '')) updateNodeText(String(target.id), nextBody);
+  }
+}
+
+export function resetDetailView(): void {
+  codeLayerOpenSignal.set(false);
+  activeDetailDepthSignal.set(ROOT_LAYER_DEPTH);
+  detailPendingAnchorSignal.set(null);
+}
+
+function entryTextInNode(node: any, entryId: string): string {
+  const hit = flattenDetailLayers(node?.detailLayers).find((e) => e.id === entryId);
+  return hit ? String(hit.text ?? "") : "";
+}
+
+function sourceTextForAnchor(node: any, parentId: string): string {
+  return parentId === "" ? String(node?.text ?? "") : entryTextInNode(node, parentId);
+}
+
+export function updateDetailLayerText(nodeId: string, layerId: string, text: string): void {
+  const current = bookSignal();
+  if (current === null) return;
+  const nodes = mapNode(current.nodes, nodeId, (node: any) => ({
+    ...node,
+    detailLayers: updateLayerEntryText(node.detailLayers, layerId, text),
+  }));
+  commitNodes(nodes, false);
+}
+
+/** 富文本视图一次回写多个字段的新文本：与 store 现值全部相等时不触发更新，天然防循环。 */
+export function syncDetailLayerTexts(updates: Array<{ nodeId: string; layerId: string; text: string }>): void {
+  const current = bookSignal();
+  if (current === null || updates.length === 0) return;
+  const byNode = new Map<string, Array<{ layerId: string; text: string }>>();
+  for (const u of updates) {
+    const list = byNode.get(u.nodeId) ?? [];
+    list.push({ layerId: u.layerId, text: u.text });
+    byNode.set(u.nodeId, list);
+  }
+  let changed = false;
+  let nodes = current.nodes;
+  for (const [nodeId, items] of byNode.entries()) {
+    nodes = mapNode(nodes, nodeId, (node: any) => {
+      let nextLayers = node.detailLayers ?? [];
+      for (const item of items) {
+        const existing = flattenDetailLayers(nextLayers).find((e) => e.id === item.layerId);
+        const normalizedText = item.text === "" ? String(existing?.anchorText ?? "") : item.text;
+        if (existing && existing.text !== normalizedText) {
+          nextLayers = updateLayerEntryText(nextLayers, item.layerId, normalizedText);
+          changed = true;
+        }
+      }
+      return nextLayers === (node.detailLayers ?? []) ? node : { ...node, detailLayers: nextLayers };
+    });
+  }
+  if (changed) commitNodes(nodes, false);
+}
+
+/** 点「新增层级」：在选段下方建好下一层字段（初值为选段底稿），并停留在当前查看层级。 */
+export type DetailAnchorDraft = { nodeId: string; parentId: string; anchorStart: number; anchorEnd: number; text: string };
+
+export function createDetailLayerFromPending(): { nodeId: string; entry: any; depth: number; reused: boolean; mergedCount: number } | null {
+  return createDetailLayerFromAnchor(detailPendingAnchorSignal());
+}
+
+export function createDetailLayerFromAnchor(anchorInput: DetailAnchorDraft | null): { nodeId: string; entry: any; depth: number; reused: boolean; mergedCount: number } | null {
+  const a = anchorInput;
+  const current = bookSignal();
+  if (a === null || a.text.trim() === "" || current === null) return null;
+  const n = findNode(current.nodes, a.nodeId);
+  if (n === undefined) return null;
+  const srcText = sourceTextForAnchor(n, a.parentId);
+  const s0 = Math.max(0, Math.min(srcText.length, a.anchorStart));
+  const s1 = Math.max(s0, Math.min(srcText.length, a.anchorEnd));
+  const merged = mergeLayerForSelection(n.detailLayers, srcText, { parentId: a.parentId, anchorStart: s0, anchorEnd: s1 });
+  if (merged.mergedCount < 0) return null;
+  detailPendingAnchorSignal.set(null);
+
+  if (merged.mergedCount === 0) {
+    const nextNodes = mapNode(current.nodes, a.nodeId, (node: any) => ({ ...node, detailLayers: merged.layers }));
+    commitNodes(nextNodes, false);
+    const depth = layerDepth(merged.layers, merged.entry.id);
+    notify("已记住这段原文并新建第 " + String(depth) + " 层，用顶部「层级」胶囊切换查看");
+    return { nodeId: a.nodeId, entry: merged.entry, depth, reused: false, mergedCount: 0 };
+  }
+
+  const depth = layerDepth(merged.layers, merged.entry.id);
+  const prevEntry = (n.detailLayers ?? []).find((e: any) => e.id === merged.entry.id);
+  const pureRepeat = merged.mergedCount === 1 && prevEntry !== undefined
+    && merged.entry.anchorStart === prevEntry.anchorStart && merged.entry.anchorEnd === prevEntry.anchorEnd && merged.entry.text === prevEntry.text;
+  if (!pureRepeat) {
+    // 相邻或重叠选区合并：并集区间与合并后的下层文字写回模型（不覆盖已有下层文字，只追加/前置新增部分的底稿）。
+    const nextNodes = mapNode(current.nodes, a.nodeId, (node: any) => ({ ...node, detailLayers: merged.layers }));
+    commitNodes(nextNodes, false);
+    notify("已与相邻的原文选段合并为同一个第 " + String(depth) + " 层字段");
+  } else {
+    notify("这段原文已有第 " + String(depth) + " 层描写，直接沿用下层已有内容");
+  }
+  return { nodeId: a.nodeId, entry: merged.entry, depth, reused: pureRepeat, mergedCount: merged.mergedCount };
+}
+
+async function runDetailAiWrite(nodeId: string, layerId: string, anchorText: string, parentContext: string, depth: number, expectedCurrentText: string): Promise<void> {
+  if (aiBusySignal()) {
+    notify("AI 正在生成中，稍后再试", "warn");
+    return;
+  }
+  const seq = ++detailAiRequestSeq;
+  const folderAtStart = currentFolderSignal();
+  aiErrorSignal.set("");
+  aiNoteSignal.set("生成第 " + String(depth) + " 层细化描写");
+  aiBusySignal.set(true);
+  try {
+    const res = await writingData.generateDetailLayer({
+      bookFolder: folderAtStart,
+      chapterId: nodeId,
+      anchorText,
+      parentContext,
+      depth,
+    });
+    // 旧请求迟到（期间切了书或发起了更新的生成）：不碰当前会话的 busy/错误，也不往当前书里写。
+    if (seq !== detailAiRequestSeq || currentFolderSignal() !== folderAtStart) return;
+    const nextText = String(res?.text ?? "").trim();
+    if (nextText === "") {
+      aiErrorSignal.set("这次没有生成出细化内容，可以再试一次。");
+      return;
+    }
+    const latest = bookSignal();
+    if (latest === null) return;
+    // 生成期间用户已在该字段里手动改过字时，不覆盖用户手改。
+    const curNode = findNode(latest.nodes, nodeId);
+    const curEntry = curNode ? flattenDetailLayers(curNode.detailLayers).find((e) => e.id === layerId) : undefined;
+    if (curEntry !== undefined && curEntry.text !== expectedCurrentText) {
+      notify("生成期间该字段有手动修改，已保留你写的版本", "info");
+      return;
+    }
+    const nextNodes = mapNode(latest.nodes, nodeId, (node: any) => ({
+      ...node,
+      detailLayers: updateLayerEntryText(node.detailLayers, layerId, nextText),
+    }));
+    commitNodes(nextNodes, false);
+  } catch (failure) {
+    if (seq === detailAiRequestSeq && currentFolderSignal() === folderAtStart) aiErrorSignal.set(errorText(failure));
+  } finally {
+    if (seq === detailAiRequestSeq) {
+      aiBusySignal.set(false);
+      aiNoteSignal.set("");
+    }
+  }
+}
+
+/** 点「AI 生成」：若当前在已有本层字段内部则 AI 重写本字段；否则以选段为锚点新建下一层并立即用 AI 写好。 */
+export async function aiGenerateDetailLayerFromPending(): Promise<void> {
+  await aiGenerateDetailLayerFromAnchor(detailPendingAnchorSignal());
+}
+
+export async function aiGenerateDetailLayerFromAnchor(anchorInput: DetailAnchorDraft | null): Promise<void> {
+  const a = anchorInput;
+  if (a === null || a.text.trim() === "") return;
+  // busy 前置拦截：不在 AI 进行中创建占位层再丢弃请求。
+  if (aiBusySignal()) {
+    notify("AI 正在生成中，稍后再试", "warn");
+    return;
+  }
+  const current = bookSignal();
+  if (current === null) return;
+  const n = findNode(current.nodes, a.nodeId);
+  if (n === undefined) return;
+  const srcText = sourceTextForAnchor(n, a.parentId);
+  const s0 = Math.max(0, Math.min(srcText.length, a.anchorStart));
+  const s1 = Math.max(s0, Math.min(srcText.length, a.anchorEnd));
+  const mergedProbe = mergeLayerForSelection(n.detailLayers, srcText, { parentId: a.parentId, anchorStart: s0, anchorEnd: s1 });
+  if (mergedProbe.mergedCount > 0) {
+    const res = createDetailLayerFromAnchor(a);
+    if (res !== null && String(res.entry.text ?? "").trim() === "") {
+      await runDetailAiWrite(res.nodeId, res.entry.id, String(res.entry.anchorText || a.text), srcText, res.depth, String(res.entry.text ?? ""));
+    }
+    return;
+  }
+  const created = createDetailLayerFromAnchor(a);
+  if (created === null || created.mergedCount !== 0) return;
+  // parentContext 传直接父层文本 srcText（生成第 3 层时就是上层 L2 描写正文，而不是第 1 层根正文）。
+  await runDetailAiWrite(created.nodeId, created.entry.id, String(created.entry.anchorText ?? ""), srcText, created.depth, String(created.entry.text ?? ""));
 }
 
 function countLevel(nodes: any[], level: string): number {
@@ -712,6 +1254,7 @@ export function addNode(_legacyLevel?: "volume" | "chapter" | "section"): void {
   commitNodes([...nodes, node], true);
   chapterIdSignal.set(id);
   selectedNodeIdSignal.set(id);
+  resetDetailView();
 }
 
 /** 在指定标题下新建下一级标题：任意节点都可无限嵌套，子节点统一默认名「未命名」。 */
@@ -729,6 +1272,7 @@ export function addChildNode(parentId: string): void {
   })), true);
   chapterIdSignal.set(id);
   selectedNodeIdSignal.set(id);
+  resetDetailView();
 }
 
 /** 兼容入口：统一在根级新建一个通用标题。 */
@@ -755,6 +1299,7 @@ export function removeNode(nodeId: string): void {
   commitNodes(removeFromTree(nodes, nodeId), true);
   if (holdsChapter) chapterIdSignal.set("");
   if (holdsSelection) selectedNodeIdSignal.set("");
+  resetDetailView();
 }
 
 export function updateNotes(notes: any[]): void {
@@ -2142,21 +2687,43 @@ export async function loadEvents(): Promise<void> {
   }
 }
 
-export async function checkUpdate(): Promise<any> {
+export async function checkUpdate(options?: { url?: string; channel?: string }): Promise<any> {
   try {
-    return { ok: true, ...(await checkAppUpdate()) };
+    return { ok: true, ...(await checkAppUpdate(options)) };
   } catch (failure) {
-    throw storeFailure(failure, "CHECK_UPDATE_FAILED");
+    return { ok: false, error: failure instanceof Error ? failure.message : String(failure ?? "CHECK_UPDATE_FAILED") };
   }
 }
 
-export async function installUpdate(): Promise<{ ok: boolean; error?: string }> {
+export async function startUpdateDownload(options?: { kind?: string; onProgress?: (p: any) => void; signal?: AbortSignal }): Promise<{ ok: boolean; cancelled?: boolean; error?: string }> {
+  return downloadAppUpdate({
+    kind: options?.kind === "package" ? "package" : "app",
+    ...(options?.onProgress ? { onProgress: options.onProgress } : {}),
+    ...(options?.signal ? { signal: options.signal } : {}),
+  });
+}
+
+export function cancelUpdateDownload(): { cancelled: boolean } {
+  return cancelAppUpdateDownload();
+}
+
+export async function applyUpdateInstall(options?: { mode?: string; kind?: string }): Promise<{ ok: boolean; readyOnQuit?: boolean; installerOpened?: boolean; cancelled?: boolean; error?: string }> {
+  return applyDownloadedAppUpdate({
+    mode: options?.mode === "quit" ? "quit" : "restart",
+    kind: options?.kind === "package" ? "package" : "app",
+  });
+}
+
+export async function installUpdate(options?: { mode?: string; skipDownload?: boolean; onProgress?: (p: any) => void }): Promise<{ ok: boolean; cancelled?: boolean; readyOnQuit?: boolean; installerOpened?: boolean; error?: string }> {
   try {
-    await installAppUpdate();
-    return { ok: true };
+    return await installAppUpdate(options ?? {});
   } catch (failure) {
-    throw storeFailure(failure, "INSTALL_UPDATE_FAILED");
+    return { ok: false, error: failure instanceof Error ? failure.message : String(failure ?? "INSTALL_UPDATE_FAILED") };
   }
+}
+
+export async function openUpdateDownloadPage(url: string): Promise<{ ok: boolean; error?: string }> {
+  return openAppUpdatePage(url);
 }
 
 // ---- 目录浏览 ----------------------------------------------------------
@@ -2471,3 +3038,4 @@ void Storage.getItem(STORAGE_APPEARANCE_MODE).then((raw) => {
     setAppearanceMode(raw, { immediate: true });
   }
 }).catch(() => {});
+  contentTitleVisibleSignal.set(true);

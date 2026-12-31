@@ -43,11 +43,11 @@
 ## 动效清单
 | 变化类别 | 工具与 token | reducedMotion 行为 |
 |---|---|---|
-| 控件按下/hover | `AppButton` / `FdButton` 状态色与 `STATE_TRANSITION`；卡片类组件（书架书卡、调查板画廊卡、关系网节点卡）悬停把卡片边框本身换成钢蓝→浅粉静态渐变（`cardHoverBorderGradient`），线宽恒定 1px 不变（根节点固定 1px 画框 + 内层表面），配干净柔落影 `cardHoverShadow`，无附加外晕环，固定轮廓不跑动光效，书架卡叠加上浮 -2px（`CARD_TRANSITION`） | 保留静态彩色边框颜色变化，过渡时长 0、无位移 |
+| 控件按下/hover | 工作区右侧迷你层叠菱形切层（底部一片为红色编码层菱形）：第 1 层恒在最高叠放层序，选中放大 scale 1.24 或悬停 scale 1.14 均不提升 zIndex、不改变层间遮挡关系（选中位移恒为 0），scale + opacity + translateY 统一 260ms 缓动过渡；鼠标移入层控件区域时多边形沿 transform translateY 平滑拉开层距从 7px 至 20px 使各菱形分开方便点选（点击热区随图形同一 transform 过渡，260ms 弹簧缓动、任意插值比例下热区间距大于热区高度互不重叠），reduceMotion 时长 0；`AppButton` / `FdButton` 状态色与 `STATE_TRANSITION`；卡片类组件（书架书卡、调查板画廊卡、关系网节点卡）悬停把卡片边框本身换成钢蓝→浅粉静态渐变（`cardHoverBorderGradient`），线宽恒定 1px 不变（根节点固定 1px 画框 + 内层表面），配干净柔落影 `cardHoverShadow`，无附加外晕环，固定轮廓不跑动光效，书架卡叠加上浮 -2px（`CARD_TRANSITION`） | 保留静态彩色边框颜色变化，过渡时长 0、无位移 |
 | 图标或标签变化 | 直接切换 | 直接切换 |
-| 选中项移动 | 分段滑块 FD_STATE_SLIDE（120ms）；对齐/字号/段距/查找胶囊展开与收回使用过冲回弹的粘滞缓动（280ms/210ms）；工作区标题定位横条激活/悬停 scaleX（0.6/0.9/1）与透明度按 140ms ease 过渡 | 直接切换选中底色、横条终态与过渡时长 0 |
+| 选中项移动 | 分段滑块 FD_STATE_SLIDE（120ms）；对齐/字号/段距/描写层级/查找胶囊展开与收回使用过冲回弹的粘滞缓动（280ms/210ms，描写层级胶囊选项随最大深度增减时展开宽度同步缓动）；工作区标题定位横条激活/悬停 scaleX（0.6/0.9/1）与透明度按 140ms ease 过渡 | 直接切换选中底色、横条终态与过渡时长 0 |
 | 到达或离开的内容 | 页面条件挂载即时切换；主标题书名只在左侧栏折叠时显示，折叠时 220ms 淡入并右移到位，展开时淡出左移后卸载；日间/深色外观切换交叉淡化（旧色 140ms cubic-bezier(0.4,0,1,1) 淡出，完全透明后换色并在原生窗口内重挂内容，新色 240ms cubic-bezier(0.22,1,0.36,1) 淡入），不关闭原生窗口、不重播面板自身进场；随笔条目原地展开共享 `ExpandReveal`（200ms EASE_GLASS_STANDARD，opacity 0→1 与 translateY(-4px→0)，列表视口最多 4 行高） | 立即切换配色与展开内容（ExpandReveal 过渡时长 0、无位移） |
-| 浮层打开/关闭 | 无标题弹窗独立窗口直接开关；FdDrawer 侧滑；调查板玻璃外壳分层进场（透明度 220ms DURATION_GLASS_FADE + 上移 16px 与缩放 0.985→1 300ms DURATION_GLASS_FLOAT，统一 EASE_GLASS_STANDARD，透明度动画在外层包裹、模糊层不直接改透明度）与退场 180ms（DURATION_GLASS_SHEET_EXIT） | 立即开关，无位移与透明度逐帧 |
+| 浮层打开/关闭 | 描写层级选区动作：第 1 层输入框右上角浮条按条件即时挂载，第 2 层以上用 RichEditor 原生 bubbleMenu 紧贴选区浮出/收起；无标题弹窗独立窗口直接开关；FdDrawer 侧滑；调查板玻璃外壳分层进场（透明度 220ms DURATION_GLASS_FADE + 上移 16px 与缩放 0.985→1 300ms DURATION_GLASS_FLOAT，统一 EASE_GLASS_STANDARD，透明度动画在外层包裹、模糊层不直接改透明度）与退场 180ms（DURATION_GLASS_SHEET_EXIT） | 立即开关，无位移与透明度逐帧 |
 | 用户造成的布局变化 | 主窗口左右侧边栏（目录、历史）与设置窗口分栏展开/收起：宽度按 SIDEBAR_SLIDE_MS（220ms）ease-out（NSH easeOut 曲线）缓动，收起与展开同曲线，内容固定原宽裁切不重排，动画结束再卸载；右侧历史栏由原生 ResizablePanelGroup 提供拖拽调宽与键盘步进；关系网被挤开的卡片在 150ms（DURATION_QUICK）内按 EASE_DECELERATE_SOFT（cubic-bezier(0.05,0.7,0.1,1)）滑到新格，正拖拽的卡直接跟手不做过渡 | 侧栏与卡片直接切换终态，不做逐帧缓动 |
 | 拖动松手 | 原生 ResizablePanelGroup 调整历史侧栏宽度；抽屉边缘拖动 | 无动画 |
 | 加载与进度 | 静态文字或进度条宽度更新 | 静态显示 |

@@ -1,7 +1,7 @@
 /**
  * Writing AI actions: review, critique, suggest, continue, chat.
  */
-import { buildSuggestPrompt, parseSuggestion } from './llm.js'
+import { buildSuggestPrompt, cleanModelText, parseSuggestion } from './llm.js'
 import { assembleContext } from './overview.js'
 import { chapterFinalText } from './text.js'
 import { buildContext } from './context.js'
@@ -93,6 +93,42 @@ export async function suggestRewrite({ bookFolder, chapterId, text, instruction,
     signal,
   })
   return { suggestion: parseSuggestion(raw, text), overviewChars: context.length }
+}
+
+export const DETAIL_LAYER_SYSTEM = [
+  '你是小说描写细化助手。用户给你上一层的一段描写，请写出下一层更精细的描写和阐述。',
+  '要求：忠实原文的意思、人物与叙事视角，不改变情节走向；把原文里一笔带过的动作、神态、感官细节（视觉、听觉、触觉、气味）、环境质感与细微心理写具体，让读者能看见画面。',
+  '这是比上一层更细一层的扩写，不要写成摘要或提纲，篇幅可长于上一层。只输出这一层的正文本身，不要解释、不要标题、不要引号、不要 Markdown 代码块。',
+].join('\n')
+
+/** 精细度下一层 AI 生成：以 anchorText（记住的上一层选段）为依据写更精细的描写正文。 */
+export async function generateDetailLayer({ bookFolder, chapterId, anchorText, parentContext = '', depth = 2, signal = undefined }) {
+  const library = await currentLibrary()
+  const config = appConfig()
+  const ctx = modelCtx()
+  void config
+  if (typeof anchorText !== 'string' || anchorText.trim() === '') throw failError('先选中一段文字，再生成更精细的一层。')
+  const { book } = await readBook(library, bookFolder)
+  let context = ''
+  try {
+    context = assembleContext(book, chapterId, overviewBudget()).text
+  } catch {
+    // 刚新建尚未落盘的章节在磁盘读回里没有：回落用调用方传入的内存 parentContext 作上下文。
+    context = ''
+  }
+  const windows = []
+  if (context) windows.push(`【全书与章节背景】\n${context}`)
+  if (parentContext && String(parentContext).trim() !== '') windows.push(`【上一层完整上下文（参照，不要整段复述）】\n${String(parentContext).slice(0, 1200)}`)
+  windows.push(`【需要细化的上一层原文】\n${anchorText}`)
+  windows.push(`【本次要求】\n写出第 ${depth} 层（比上一层更精细）的描写与阐述，聚焦上面这一段。`)
+  const raw = await callModel(ctx, {
+    log: logged('detail-layer'),
+    selection: await selectionFor('suggest'),
+    system: DETAIL_LAYER_SYSTEM,
+    input: windows.join('\n\n'),
+    signal,
+  })
+  return { text: cleanModelText(raw) }
 }
 
 export async function continueWriting({ bookFolder, chapterId, text, before, after, role, signal = undefined }) {

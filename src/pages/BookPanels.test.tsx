@@ -3,6 +3,7 @@ import { join } from "path";
 import { randomUUID } from "crypto";
 import { createBook, readBook, writeAnswer, writeBook } from "../data/store.js";
 import { ensureDir, listDir, pathExists, readTextFile, removePath } from "../data/io.js";
+import { ensureCodeLayer, bodySourceValue as sourceValue } from "./source-test-helpers";
 
 const defaultLibraryOf = (home: string): string => join(home, ".dsh", "storywriting", "library");
 
@@ -48,7 +49,7 @@ const openBookFromShelf = async (app: any, folder: string) => {
   await app.waitFor(`id:shelfBook-${folder}`);
   await app.press(`id:shelfBook-${folder}`);
   await app.waitFor("id:writePage");
-  await app.waitFor("id:writeEditor");
+  await app.waitFor("id:renderedLayerView");
 };
 
 /** 从左侧常驻侧边栏底部工具之一进入（原版 rail-tools.js 入口）；侧边栏折叠时先展开。 */
@@ -294,19 +295,20 @@ test("问答插入正文：先生成底部 dock 提案卡供确认，确认前�
 
     await app.waitUntil(() => !app.shows("id:answersDialog"));
     await app.waitFor("id:aiProposal");
-    expect(app.value("id:writeEditor")).toBe("原有正文");
+    expect(await sourceValue(app)).toBe("原有正文");
 
     await app.press("id:aiDismissProposal");
     await app.waitUntil(() => !app.shows("id:aiProposal"));
-    expect(app.value("id:writeEditor")).toBe("原有正文");
+    expect(await sourceValue(app)).toBe("原有正文");
 
     await app.press("id:writeAnswersOpen");
     await app.waitFor("id:answersDialog");
     await app.waitFor("id:answerInsert-ins1");
     await app.press("id:answerInsert-ins1");
     await app.waitFor("id:aiProposal");
+    await ensureCodeLayer(app);
     await app.press("id:aiAcceptProposal");
-    await app.waitUntil(() => String(app.value("id:writeEditor")).includes("地底龙脉断了。"));
+    await app.waitUntil(() => String(app.value("id:codeLayerEditor") ?? "").includes("地底龙脉断了。"));
     // 原版保存钮在目录抽屉底部 rail-save，点它落盘。
     await pressRailTool(app, "rail-save");
     await waitForDisk("接受提案后正文落盘", async () => String(await readTextFile(seeded.manuscriptFile)).includes("地底龙脉断了。"));
@@ -342,8 +344,9 @@ test("快照与回滚：调查板版本书签存快照（无输入框）、回�
     // 关闭调查板后在编辑器改稿并落盘。
     await app.press("id:writeBoardOpen");
     await app.waitUntil(() => !app.shows("id:boardDialog"));
-    await app.clear("id:writeEditor");
-    await app.type("id:writeEditor", "第二版改动正文");
+    await ensureCodeLayer(app);
+    await app.clear("id:codeLayerEditor");
+    await app.type("id:codeLayerEditor", "第二版改动正文");
     await pressRailTool(app, "rail-save");
     await waitForDisk("第二版正文落盘", async () => String(await readTextFile(seeded.manuscriptFile)).includes("第二版改动正文"));
 
@@ -353,7 +356,7 @@ test("快照与回滚：调查板版本书签存快照（无输入框）、回�
     await app.waitFor(`id:snapshotRestore-${snapId}`);
     await app.press(`id:snapshotRestore-${snapId}`);
     await app.waitFor("id:versionRestoreConfirmDialog");
-    expect(app.value("id:writeEditor")).toBe("第二版改动正文");
+    expect(await sourceValue(app)).toBe("第二版改动正文");
     expect(String(await readTextFile(seeded.manuscriptFile))).toContain("第二版改动正文");
 
     await app.press("id:versionRestoreConfirmDialogCancel");
@@ -361,7 +364,8 @@ test("快照与回滚：调查板版本书签存快照（无输入框）、回�
     await app.press(`id:snapshotRestore-${snapId}`);
     await app.waitFor("id:versionRestoreConfirmDialogConfirm");
     await app.press("id:versionRestoreConfirmDialogConfirm");
-    await app.waitUntil(() => app.value("id:writeEditor") === "第一版正文");
+    await app.waitUntil(() => !app.shows("id:versionRestoreConfirmDialog"));
+    expect(await sourceValue(app)).toBe("第一版正文");
     await waitForDisk("回滚后磁盘正文恢复", async () => String(await readTextFile(seeded.manuscriptFile)).includes("第一版正文"));
 
     await waitForDisk("生成回滚前自动备份", async () => {

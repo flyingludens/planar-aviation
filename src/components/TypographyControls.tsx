@@ -4,7 +4,7 @@
  */
 import type { JSX } from "nsh";
 import { ExpandableSegmented, type ExpandableSegmentedOption } from "../../ui/ExpandableSegmented";
-import { TYPE_PRESETS, setTypography, typography, typographyStep } from "../store";
+import { TYPE_PRESETS, setDisplayFontSizeOverride, setDisplayLineHeightOverride, setTypography, typography, typographyStep } from "../store";
 import {
   GLYPH_FONT_LG,
   GLYPH_FONT_MD,
@@ -14,6 +14,10 @@ import {
   GLYPH_SPACING_STANDARD,
   GLYPH_SPACING_TIGHT,
 } from "./chrome-glyphs";
+
+export function fontGlyphForSize(size: number): string {
+  return FONT_GLYPHS[String(size)] ?? GLYPH_FONT_MD;
+}
 
 const FONT_GLYPHS: Record<string, string> = {
   "14": GLYPH_FONT_SM,
@@ -49,7 +53,7 @@ export function TextSizeControl(): JSX.Element {
       accessibilityLabel="文字大小"
       value={String(typographyStep("fontSize"))}
       options={FONT_OPTIONS}
-      onChange={(value) => setTypography({ ...typography(), fontSize: Number(value) })}
+      onChange={(value) => { const v = Number(value); setTypography({ ...typography(), fontSize: v }); setDisplayFontSizeOverride(v); }}
     />
   );
 }
@@ -61,7 +65,7 @@ export function ParagraphSpacingControl(): JSX.Element {
       accessibilityLabel="段落间距"
       value={String(typographyStep("lineHeight"))}
       options={SPACING_OPTIONS}
-      onChange={(value) => setTypography({ ...typography(), lineHeight: Number(value) })}
+      onChange={(value) => { const v = Number(value); setTypography({ ...typography(), lineHeight: v }); setDisplayLineHeightOverride(v); }}
     />
   );
 }

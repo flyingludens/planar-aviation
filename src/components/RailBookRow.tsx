@@ -30,6 +30,7 @@ export interface RailBookRowProps {
   collapsed: () => boolean;
   onToggle: () => void;
   onAddChild: () => void;
+  onOpenBook?: () => void;
 }
 
 export function RailBookRow(props: RailBookRowProps): JSX.Element {
@@ -107,8 +108,9 @@ export function RailBookRow(props: RailBookRowProps): JSX.Element {
             testID="railBookTitle"
             role="button"
             accessibilityLabel={props.title()}
-            onPress={() => props.onToggle()}
+            onPress={() => { if (props.onOpenBook) props.onOpenBook(); else props.onToggle(); }}
             style={{
+              backgroundColor: "transparent",
               flexGrow: 1,
               flexShrink: 1,
               minWidth: 0,
