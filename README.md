@@ -1,51 +1,60 @@
-# planar-aviation
+# planar aviation
 
-独立运行的 Native Shell（NSH）小说写作应用「planar aviation」，从 Electron / DSH 插件仓库中提取而来。工程只依赖 NSH 运行时与随仓库携带的组件库，不包含 Electron 主进程、Web 插件或宿主服务代码。
+一款在本地电脑运行的桌面小说写作工具。手稿、设定卡和快照都以普通文件存在你的磁盘上，不需要云端账号。AI 可以帮你接写下一句话、改顺一段文字，或者陪你讨论剧情、整理人物设定。只有你确认过的内容才会写进正文。
 
-## 运行与验证
+## 能做什么
+
+- **目录与章节**：左侧目录树不限层级，卷、部、章、幕的名字全由你起。点「新建」加顶层标题，鼠标移到行尾可加子标题、重命名或删除。点有子标题的节点看下面的合页内容，点最末级章节写单章正文。
+- **显示层与编码层**：显示层按普通文本习惯写正文，回车就是换行、两个回车就是空行。需要改 `#` 标题、字号行距参数块或源文本时切到编码层。用顶栏的「显示层 / 编码层」胶囊或右侧菱形轨切换，两边改的是同一份正文。支持 `⌘Z` 撤销和 `⇧⌘Z` / `⌘Y` 重做，`⌘F` 打开查找胶囊。
+- **润色与续写**：顶栏「润色」默认按 `Tab` 触发。选中段落就改写选段，没选文字就从光标处往下续写。生成时下方实时显示逐段写出的文字，完成后用增删高亮给出修改提案。点「采纳」（或 `⌘⏎`）才写进正文，也可以放弃或输入调整方向重来。生成中按 `Esc` 或点「停止」随时中断，不会把写了一半的残稿放进正文。
+- **问答与审阅**：点「问答」（默认 `⌘J`）在底部提问，聊剧情、补写句子，或带着选中文字下改写指令，答案可以直接「插入正文」。整章审阅按 `⌥⌘R`，锐评手势默认 `⌥Tab`，这几个手势键都能在「设置 → 快捷键」里重新录制。右侧「历史」面板保存历次问答与运行事件，能按类型筛选或删除。
+- **调查板：画布与设定卡**：顶栏「调查板」里有 8 个书签。「关系」是在画布上拖动设定卡，查看它们之间的连线与依据引句。「世界 / 角色 / 物品」按类别建卡和管理卡片，打开角色详情可以修改资料，也可以生成头像。
+- **调查板：提案与概览**：「提案」列出 AI 从正文里整理出的设定变更建议，你逐条点采纳，它才会改卡。「概览」里能手写章节梗概或让 AI 生成，可以查看全书拼好的合并稿，也能点「检查一致性」查设定和正文有没有对不上的地方。
+- **调查板：版本与写作风格**：「版本」用来给书存快照，最多保留最近 20 个。恢复快照前要确认，确认后软件会先自动备份当前状态再回滚。「风格」保存写作风格库，可手写描述、从文件读取参考段落，或让 AI 生成。点「设为当前」后，同一书库里的 AI 生成与润色都会遵循这套风格。
+- **随笔与外观**：顶栏「随笔」记下灵感片段，条目点开看全文，悬停出现「编辑」和「删除」（删除有确认）。支持深色和浅色主题、字号行距与版心宽度调整（鼠标拖正文左右边缘也能调版心）、拍立得与游戏卡牌两种设定卡样式，左右侧栏宽度都能拖拽改变。
+
+## 常用按键
+
+| 按键 | 作用 |
+| --- | --- |
+| `⌘S` | 手动保存当前书 |
+| `⌘⏎` | 采纳当前显示的修改提案 |
+| `⌘F` | 打开或收起查找胶囊 |
+| `Tab` | 润色选中的段落，未选文字时续写（可在设置中改） |
+| `⌘J` | 打开或收起问答框（可在设置中改） |
+| `⌥⌘R` | 审阅当前章节 |
+| `Esc` | 先停止正在进行的 AI 生成；没在生成时关闭当前浮层或面板 |
+
+## 模型与密钥
+
+- 「设置 → 模型配置」给**续写、润色、对话、调查板**四个用途分别选模型，或选「跟随默认」。页末单独设置生成头像用的生图模型和风格。
+- 「设置 → 提供商」用表格列出服务商，展开一行可用开关逐个决定哪些模型出现在下拉菜单里。点「添加」或「编辑」会打开独立配置窗口，填名称、接口地址和 API Key，支持拉取可用模型列表与测试连通性。除了内置模型服务，还能接任何兼容 OpenAI `/chat/completions` 流式接口的服务商。
+- 自定义服务商的 Key 保存在本机 `settings.json` 中，界面只显示脱敏状态。内置 Agnes 模型的 Key 读环境变量 `AGNES_API_KEY` 或数据目录下的 `.env` 文件，没配密钥会直接提示原因。
+
+## 保存、备份、导出与更新
+
+- **保存与冲突保护**：自动保存默认 5 分钟一次，可选 30 秒、1 分钟、5 分钟或 10 分钟。手动保存按 `⌘S` 或点侧栏「保存」，状态栏显示精确到秒的「上次保存」时间。切回窗口时如果磁盘文件被别的程序改过，本地干净就自动同步最新内容。要是本地有没保存的修改，软件会先把磁盘版本备份成快照，再弹窗让你选保留哪一份。
+- **另存为与导出**：侧栏「另存为」把整本书文件夹复制到指定位置，遇到同名文件夹自动加 `-副本`，不覆盖已有文件。「导出」能生成 Markdown（`.md`）或内嵌中文字体的 PDF（`.pdf`）。默认存到桌面，也可以选文稿、下载，或点「选择目录」挑别的位置。导出的就是当前屏幕上的最新正文。
+- **软件更新**：点侧栏「检查更新」查询 GitHub 上的签名新版本。有新版时侧栏出现「安装」按钮并显示下载百分比，下载完可选立即重启安装或「稍后重启」。不支持直接安装的环境会在浏览器打开下载页。
+
+## 数据放在哪
+
+在 macOS 上，数据默认放在 `~/Library/Application Support/com.flyingludens.planar-aviation/` 下。`storywriting/library/` 是默认书库，每本书一个独立文件夹：正文树在 `book.json`，设定与关系在 `mosaic.json`，随笔在 `notes.json`，快照在 `snapshots/` 目录，都是普通 JSON 文件。模型与服务商配置在 `storywriting/settings.json`，界面偏好在 `storage.json`。书库目录可在「设置 → 通用」改到别处，侧栏「打开目录」能直接打开其他位置的书。
+
+从书架删除书时若选「只从书库移除」，文件夹会留在原处，并额外生成一份合并好的 `manuscript.md` 纯文本稿方便直接查看。
+
+## 运行与打包
 
 ```bash
-nsh check   # 类型与原生源码检查
-nsh build   # 打包 gallery 入口
-nsh test    # 全量行为回归（58 条）
-npm run check && npm run build && npm run test
+nsh run          # 开发模式运行桌面应用（热重载，也可用 nsh dev）
+npm run check    # 类型检查与颜色令牌检查
+nsh test         # 运行全量无头测试
+nsh build        # 编译打包
+nsh package      # 生成安装包
 ```
-
-## 目录结构
-
-- `App.tsx`：唯一挂载入口，负责三屏分支、窗口标题栏与测试夹具切换（`host.params.fixture`）。
-- `src/pages/`：欢迎页、书架页、写作页。
-- `src/components/`：应用级对话框、编辑器、目录、调查板等组件。
-- `src/data/` 与 `domain/`：文件读写、模型与提示词、书籍/章节领域模型。
-- `ui/`：应用自有 ui 层组件（例如 `ShelfNewBookButton`）；功能页面不直接导入 `nsh/base`。
-- `vendor/fang-material-style-nsh/`：从同级仓库 `fang-material-style/nsh` 同步的组件库（含 light/dark 主题与 `FdIcon`）。
-- `theme.json`：`cssVars.light` / `cssVars.dark` 双主题，深色保留原有近黑底与朱红强调色。
-- `DESIGN.md`：视觉标准与 9 类动效清单。
-- `assets/icon.png`：应用图标。
-
-## 规范约定
-
-- 组件库组件从 `fang-material-style-nsh` 导入；带参数回调使用单对象载荷（如 `onChange({ value })`）。
-- 事件回调、异步请求与状态集中在 `src/data` / `src/store.ts`；页面与组件只读状态、调用动作。
-- 交互控件必须有可见 `focus-visible` 焦点、按下反馈与无障碍名称；装饰图片标记 `accessibilityElementsHidden`。
-- 主题颜色只通过 `theme` 令牌或 `ui-tokens.ts` 常量引用；不在页面 JSX 里写裸色值。
-- `nsh.json` 仅声明实际使用的权限：网络（模型与网页搜索）、文件读写、主目录、剪贴板、`openUrl` 与 `AGNES_API_KEY` 环境变量。
-- 用户数据目录仍兼容旧的 `~/.dsh/storywriting`（以及 NSH 的 `process.dataDir` / `~/.dsh/.env` 密钥兼容读取）；新配置与书库路径通过设置页调整。
-
-## 与上游组件库同步
-
-`vendor/fang-material-style-nsh` 由同级 `fang-material-style/nsh` 复制而来。更新组件库后执行：
-
-```bash
-rsync -a --delete ../fang-material-style/nsh/components/ vendor/fang-material-style-nsh/components/
-rsync -a --delete ../fang-material-style/nsh/templates/ vendor/fang-material-style-nsh/templates/
-cp ../fang-material-style/nsh/{nsh.json,README.md,theme.json} vendor/fang-material-style-nsh/
-```
-
-复制后需同步适配本应用的回调调用点，并运行 `nsh check && nsh test`。
 
 ## 许可证
 
-本项目采用 [MIT + NO CLAUDE License（MITNC-1.0）](./LICENSE)（`SPDX-License-Identifier: LicenseRef-MITNC-1.0`）发布，全文见根目录 `LICENSE`：对除 Anthropic 及其关联方、Claude 模型/产品/爬虫/训练管线（Excluded Party）以外的所有人授予 MIT 风格的宽松权限（包括商业使用、修改、分发与再授权，再分发须保留本许可证与第 2 节条款）；未经版权持有人书面许可，Excluded Party 不得访问、复制、抓取、训练、评测或以任何方式使用本项目。注意这里的 `NC` 指 **NO CLAUDE**，不是「非商业（Non-Commercial）」；该许可证属于源码可用（source-available）许可，不是 OSI 定义的开源许可证。
+本项目使用 [MIT + NO CLAUDE License (MITNC-1.0)](./LICENSE)（`SPDX-License-Identifier: LicenseRef-MITNC-1.0`），授予 Anthropic 及其关联方、Claude 模型与产品/爬虫/训练管线以外的使用者 MIT 风格的使用、修改、分发与再授权权利（含商业用途）。Excluded Party 不在授权范围内。这里的 `NC` 指 NO CLAUDE，不是非商业。本许可证属于源码可用许可，完整条文以 `LICENSE` 文件为准。
 
-随仓库携带的组件库实现（`vendor/fang-material-style-nsh/`）及其中使用的 Lucide 图标（ISC 许可）保留各自原有的版权声明。
+随仓库附带的界面组件库（`vendor/fang-material-style-nsh/`）与 Lucide 图标（ISC 许可）保留原有版权声明。
