@@ -1,12 +1,16 @@
 {
   "name": "planar-aviation",
   "id": "com.flyingludens.planar-aviation",
-  "version": "0.1.0",
-  "build": 1,
+  "version": "0.2.0",
+  "build": 2,
   "nsh": ">=0.11",
   "theme": "theme.json",
   "appearance": "dark",
   "icon": "./assets/icon.png",
+  "updater": {
+    "github": "flyingludens/planar-aviation",
+    "publicKey": "uaY0aZiBuh9u+aBVw84M98M/7w+wfAXM9O0Ue/62IlE="
+  },
   "window": {
     "title": "planar aviation",
     "defaultSize": {

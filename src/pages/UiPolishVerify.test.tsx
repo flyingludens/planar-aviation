@@ -1,5 +1,6 @@
 /** 欢迎页红楔/描边按钮、章标题字重、设置标题边距、目录分界线、上下文弹窗日间对比度。 */
 import { expect, open, test } from "nsh/test";
+import { APP_VERSION } from "../data/runtime.js";
 import { join } from "path";
 import { randomUUID } from "crypto";
 import { createBook, readBook, writeBook } from "../data/store.js";
@@ -274,7 +275,7 @@ test("文字颜色深浅自适应：关于页四行文字在深色为浅色高�
   };
   const selectors = [
     "id:aboutDialog >> text:Planar Aviation",
-    "id:aboutDialog >> text:版本 0.1.0",
+    "id:aboutDialog >> text:版本 " + APP_VERSION,
     "id:aboutDialog >> text:MIT + NO CLAUDE（MITNC-1.0）",
     "id:aboutDialog >> text:© " + new Date().getFullYear() + " flyingludens",
   ];

@@ -14,7 +14,7 @@ import * as contextCopiesData from "./data/context-copies.js";
 import * as writingStylesData from "./data/writing-styles.js";
 import * as boardData from "./data/board-ops.js";
 import { listEvents } from "./data/runtime.js";
-import { checkAppUpdate, installAppUpdate, downloadAppUpdate, cancelAppUpdateDownload, applyDownloadedAppUpdate, openAppUpdatePage } from "./data/updates.js";
+import { checkAppUpdate, downloadAppUpdate, cancelAppUpdateDownload, applyDownloadedAppUpdate, openAppUpdatePage } from "./data/updates.js";
 import { flattenLeaves, findNode, mapNode, pathToNode, removeNode as removeFromTree } from "../domain/tree.js";
 import { statusAfterText } from "../domain/book.js";
 import { composeWorkspaceView, workspaceBlocks as buildWorkspaceBlocks, workspaceTargetNode } from "../domain/workspace.js";
@@ -45,7 +45,6 @@ export type PanelName =
   | "none"
   | "context"
   | "notes"
-  | "update"
   | "board"
   | "answers"
   | "about"
@@ -2687,6 +2686,119 @@ export async function loadEvents(): Promise<void> {
   }
 }
 
+// ---- 侧栏行内更新（无独立更新弹窗页）：同一行子按钮 + 下载百分比 + 重启确认弹窗 ----
+type InlineUpdateStatus = "idle" | "checking" | "available" | "downloading" | "ready" | "installing";
+const inlineUpdateStatusSignal = signal<InlineUpdateStatus>("idle");
+const inlineUpdateInfoSignal = signal<any | null>(null);
+const inlineUpdatePercentSignal = signal<number | null>(null);
+const updateRestartPromptSignal = signal<boolean>(false);
+const updateRestartBusySignal = signal<boolean>(false);
+const updateRestartErrorSignal = signal<string>("");
+
+export function inlineUpdateStatus(): InlineUpdateStatus { return inlineUpdateStatusSignal(); }
+export function inlineUpdateInfo(): any | null { return inlineUpdateInfoSignal(); }
+export function inlineUpdatePercent(): number | null { return inlineUpdatePercentSignal(); }
+export function isUpdateRestartPromptOpen(): boolean { return updateRestartPromptSignal(); }
+export function updateRestartBusy(): boolean { return updateRestartBusySignal(); }
+export function updateRestartError(): string { return updateRestartErrorSignal(); }
+
+
+export async function runInlineUpdateCheck(): Promise<void> {
+  const st = inlineUpdateStatusSignal();
+  if (st === "checking" || st === "downloading" || st === "installing") return;
+  inlineUpdateStatusSignal.set("checking");
+  inlineUpdatePercentSignal.set(null);
+  try {
+    const r = await checkUpdate();
+    if (r.ok === true && r.newer === true) {
+      inlineUpdateInfoSignal.set(r);
+      inlineUpdateStatusSignal.set("available");
+    } else {
+      inlineUpdateInfoSignal.set(null);
+      inlineUpdateStatusSignal.set("idle");
+      if (r.ok === true) notify("已是最新版本（当前 v" + String(r.current ?? "") + "）");
+      else notify("检查更新失败：" + String(r.error ?? "请检查网络或更新源"), "error");
+    }
+  } catch (failure) {
+    inlineUpdateInfoSignal.set(null);
+    inlineUpdateStatusSignal.set("idle");
+    notify("检查更新失败：" + (failure instanceof Error ? failure.message : String(failure)), "error");
+  }
+}
+
+/** 点行内更新子按钮：开始下载并在子按钮上显示百分比；下载完弹出「是否重启完成安装」确认框。 */
+export async function pressInlineUpdateAction(): Promise<void> {
+  const st = inlineUpdateStatusSignal();
+  if (st === "downloading" || st === "installing" || st === "checking") return;
+  if (st === "ready") {
+    updateRestartErrorSignal.set("");
+    updateRestartPromptSignal.set(true);
+    return;
+  }
+  if (st !== "available") return;
+  const info = inlineUpdateInfoSignal();
+  if (!info) return;
+  const kind = info.kind === "package" ? "package" : "app";
+  if (info.canInstall !== true && kind !== "package") {
+    const m = await openUpdateDownloadPage(String(info.url ?? ""));
+    notify(m.ok ? "已在浏览器打开新版本 v" + String(info.latest ?? "") + " 下载页" : "打开下载页失败：" + String(m.error ?? ""), m.ok ? "info" : "error");
+    return;
+  }
+  inlineUpdateStatusSignal.set("downloading");
+  inlineUpdatePercentSignal.set(null);
+  const d = await startUpdateDownload({
+    kind,
+    onProgress: (p: any) => {
+      if (typeof p?.percent === "number") inlineUpdatePercentSignal.set(p.percent);
+    },
+  });
+  if (d.cancelled === true) {
+    inlineUpdatePercentSignal.set(null);
+    inlineUpdateStatusSignal.set("available");
+    return;
+  }
+  if (d.ok !== true) {
+    inlineUpdatePercentSignal.set(null);
+    inlineUpdateStatusSignal.set("available");
+    notify("下载更新失败：" + String(d.error ?? "请稍后重试"), "error");
+    return;
+  }
+  inlineUpdatePercentSignal.set(100);
+  inlineUpdateStatusSignal.set("ready");
+  updateRestartErrorSignal.set("");
+  updateRestartPromptSignal.set(true);
+}
+
+/** 确认框点「重启完成安装」：不再下载，直接执行已下载包的安装并重启。 */
+export async function confirmInlineUpdateRestart(): Promise<void> {
+  if (updateRestartBusySignal()) return;
+  const info = inlineUpdateInfoSignal();
+  const kind = info?.kind === "package" ? "package" : "app";
+  updateRestartBusySignal.set(true);
+  updateRestartErrorSignal.set("");
+  inlineUpdateStatusSignal.set("installing");
+  try {
+    const r = await applyUpdateInstall({ mode: "restart", kind });
+    if (r.ok === true) {
+      updateRestartPromptSignal.set(false);
+      inlineUpdateStatusSignal.set("ready");
+      if (r.installerOpened) notify("安装程序已启动，请按提示完成安装");
+    } else {
+      inlineUpdateStatusSignal.set("ready");
+      updateRestartErrorSignal.set(String(r.error ?? "安装失败，请重试"));
+    }
+  } finally {
+    updateRestartBusySignal.set(false);
+  }
+}
+
+/** 确认框点「稍后重启」：不打断当前写作，子按钮保留「重启」提醒供之后点击。 */
+export function dismissInlineUpdateRestart(): void {
+  if (updateRestartBusySignal()) return;
+  updateRestartPromptSignal.set(false);
+}
+
+/** 点侧栏「检查更新」：后台查询更新源，有新版仅点亮行内子按钮，无新版用轻提示告知。 */
 export async function checkUpdate(options?: { url?: string; channel?: string }): Promise<any> {
   try {
     return { ok: true, ...(await checkAppUpdate(options)) };
@@ -2712,14 +2824,6 @@ export async function applyUpdateInstall(options?: { mode?: string; kind?: strin
     mode: options?.mode === "quit" ? "quit" : "restart",
     kind: options?.kind === "package" ? "package" : "app",
   });
-}
-
-export async function installUpdate(options?: { mode?: string; skipDownload?: boolean; onProgress?: (p: any) => void }): Promise<{ ok: boolean; cancelled?: boolean; readyOnQuit?: boolean; installerOpened?: boolean; error?: string }> {
-  try {
-    return await installAppUpdate(options ?? {});
-  } catch (failure) {
-    return { ok: false, error: failure instanceof Error ? failure.message : String(failure ?? "INSTALL_UPDATE_FAILED") };
-  }
 }
 
 export async function openUpdateDownloadPage(url: string): Promise<{ ok: boolean; error?: string }> {

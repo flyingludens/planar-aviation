@@ -443,28 +443,17 @@ test("空正文导出：点目录导出只给「没有可导出的内容」提�
   }
 });
 
-test("检查更新：经目录抽屉打开停在待检查状态，点检查走 NSH 更新器，无更新源时报告当前版本，可关闭", async () => {
-  const home = join("/tmp", `nsh-update-${randomUUID()}`);
+test("检查更新：无独立更新弹窗，无更新源时提示已是最新且不显示行内子按钮", async () => {
+  const home = join("/tmp", "nsh-update-inline-" + randomUUID());
   try {
     const seeded = await seedBook(home, "更新测试书", "正文");
     const app = await openShelf(home);
     await openBookFromShelf(app, seeded.folder);
     await pressRailTool(app, "rail-update");
-    await app.waitFor("id:updateDialog");
-    // 两步流程：打开停在 idle，不自动发更新查询。
-    await app.waitFor("id:updateIdle");
-    expect(app.texts()).toContain("检查是否有新版本发布。");
-    expect(app.shows("id:updateAvailable")).toBe(false);
-    expect(app.shows("id:updateUpToDate")).toBe(false);
-
-    await app.press("id:updateCheck");
-    // 测试宿主没有配置 updater 源，nsh/updater 返回 null：按「当前为最新」作答并显示当前版本。
-    await app.waitFor("id:updateUpToDate");
-    await app.waitUntil(() => app.texts().some((t: string) => t.includes("0.1.0")));
-    expect(app.texts()).toContain("已是最新版本。");
-
-    await app.press("id:updateClose");
-    await app.waitUntil(() => !app.shows("id:updateDialog"));
+    await app.waitUntil(() => app.texts().some((t: string) => t.includes("已是最新版本")));
+    expect(app.shows("id:updateDialog")).toBe(false);
+    expect(app.shows("id:updateRestartDialog")).toBe(false);
+    expect(app.shows("id:rail-update-inline")).toBe(false);
   } finally {
     await removePath(home, { recursive: true, force: true });
   }

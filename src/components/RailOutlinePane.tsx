@@ -13,6 +13,11 @@ import {
   book,
   exportFromRail,
   notify,
+  runInlineUpdateCheck,
+  pressInlineUpdateAction,
+  inlineUpdateStatus,
+  inlineUpdateInfo,
+  inlineUpdatePercent,
   openPanel,
   openDirectory,
   openShelf,
@@ -66,6 +71,8 @@ import {
   RAIL_TOOLS_GAP,
 } from "./rail-layout";
 import { BORDER_DIVIDER } from "./ui-tokens";
+import { ACCENT_TINT, ACCENT_TINT_STRONG, UI_FONT } from "./ui-tokens";
+import { inlineUpdateRowModel } from "../../domain/update-inline.js";
 import { railBlueprintHatchDataUri } from "./rail-blueprint";
 import {
   BRAND_TITLE_FONT,
@@ -189,6 +196,7 @@ function RemoveNodeConfirmDialog(props: {
 }
 
 export function RailOutlinePane(props: { animating?: () => boolean } = {}): JSX.Element {
+  const inlineBtnW = signal(96);
   const collapsedIds = signal<string[]>([]);
   const editingId = signal<string | null>(null);
   const doomed = signal<any | null>(null);
@@ -451,7 +459,26 @@ export function RailOutlinePane(props: { animating?: () => boolean } = {}): JSX.
                   <RailToolRow testID="rail-save" label="保存" glyph={GLYPH_SAVE} disabled={() => book() === null || saving()} onPress={() => runSaveFromRail()} />
                   <RailToolRow testID="rail-export" label="导出" glyph={GLYPH_EXPORT} disabled={() => book() === null || exportingBusy()} onPress={() => runExportFromRail()} />
                   <RailToolRow testID="rail-settings" label="设置" glyph={GLYPH_SETTINGS} disabled={() => false} onPress={() => openSettingsPage()} />
-                  <RailToolRow testID="rail-update" label="检查更新" glyph={GLYPH_UPDATE} disabled={() => false} onPress={() => openPanel("update")} />
+                  <View testID="railUpdateRow" style={{ flexDirection: "row", alignItems: "center", width: "100%", gap: 4 }}>
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <RailToolRow testID="rail-update" label={inlineUpdateStatus() === "checking" ? "检查中…" : "检查更新"} glyph={GLYPH_UPDATE} disabled={() => false} onPress={() => { void runInlineUpdateCheck(); }} />
+                    </View>
+                    <If when={inlineUpdateRowModel({ status: inlineUpdateStatus(), info: inlineUpdateInfo(), percent: inlineUpdatePercent() }).visible}>
+                      <Button
+                        testID="rail-update-inline"
+                        onLayout={(e: { bounds: { size: { width: number } } }) => { if (e.bounds.size.width > 0) inlineBtnW.set(e.bounds.size.width); }}
+                        accessibilityLabel={inlineUpdateRowModel({ status: inlineUpdateStatus(), info: inlineUpdateInfo(), percent: inlineUpdatePercent() }).accessibilityLabel}
+                        onPress={() => { void pressInlineUpdateAction(); }}
+                        style={{ position: "relative", flexShrink: 0, height: RAIL_TOOL_H, paddingHorizontal: 8, borderRadius: RAIL_TOOL_RADIUS, flexDirection: "row", alignItems: "center", justifyContent: "center", backgroundColor: ACCENT_TINT, borderWidth: 1, borderColor: ACCENT, overflow: "hidden", cursor: "pointer" }}
+                        hoverStyle={{ backgroundColor: ACCENT_TINT_STRONG }}
+                      >
+                        <If when={inlineUpdateRowModel({ status: inlineUpdateStatus(), info: inlineUpdateInfo(), percent: inlineUpdatePercent() }).progressPercent !== null}>
+                          <View testID="railUpdateProgressFill" style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: Math.max(0, Math.round(inlineBtnW() * (inlineUpdateRowModel({ status: inlineUpdateStatus(), info: inlineUpdateInfo(), percent: inlineUpdatePercent() }).progressPercent ?? 0) / 100)), backgroundColor: ACCENT_TINT_STRONG, pointerEvents: "none" }} />
+                        </If>
+                        <Text style={{ position: "relative", fontFamily: UI_FONT, fontSize: 12, lineHeight: 18, fontWeight: 400, color: ACCENT, numberOfLines: 1 }}>{inlineUpdateRowModel({ status: inlineUpdateStatus(), info: inlineUpdateInfo(), percent: inlineUpdatePercent() }).label}</Text>
+                      </Button>
+                    </If>
+                  </View>
                   <RailToolRow testID="rail-about" label="关于" glyph={GLYPH_INFO} disabled={() => false} onPress={() => openPanel("about")} />
                   <If when={isLightPalette()}>
 

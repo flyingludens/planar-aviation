@@ -3,6 +3,7 @@
  * 用无障碍树（role === "button"）数真实可交互控件个数与顺序，不只看 testID 白名单——多塞一个按钮就会变红。
  */
 import { expect, open, test } from "nsh/test";
+import { APP_VERSION } from "../data/runtime.js";
 import { join } from "path";
 import { randomUUID } from "crypto";
 import { createBook, readBook, writeAnswer, writeBook, writeMosaic } from "../data/store.js";
@@ -167,10 +168,10 @@ test("顶栏严格 6 控件且无禁用控件，不含返回/审稿/锐评/AI侧
     await app.waitFor("id:rail-start");
     expect(app.shows("id:railDrawerBody")).toBe(true);
     await app.press("id:rail-update");
-    await app.waitFor("id:updateDialog");
+    await app.waitUntil(() => app.texts().some((t: string) => t.includes("已是最新版本")));
     expect(app.shows("id:rail-start")).toBe(true);
-    await app.press("id:updateClose");
-    await app.waitUntil(() => !app.shows("id:updateDialog"));
+    expect(app.shows("id:railDrawerBody")).toBe(true);
+    expect(app.shows("id:updateDialog")).toBe(false);
 
     // 顶栏设置钮打开独立设置窗口（含左侧分栏），主窗口写作页保持显示。
     await app.press("id:rail-settings");
@@ -356,7 +357,7 @@ test("目录抽屉：底部严格 9 行工具顺序（含设置）与禁用规�
     expect(Math.abs((prodBox.x + prodBox.width / 2) - (dlgBox.x + dlgBox.width / 2))).toBeLessThan(2);
     expect(app.texts()).toContain("Planar Aviation");
     expect(app.texts()).not.toContain("planar aviation");
-    expect(app.texts()).toContain("版本 0.1.0");
+    expect(app.texts()).toContain("版本 " + APP_VERSION);
     expect(app.texts()).toContain("MIT + NO CLAUDE（MITNC-1.0）");
     expect(app.texts()).toContain("© 2026 flyingludens");
     expect(app.texts()).not.toContain("产品");

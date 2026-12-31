@@ -53,7 +53,9 @@ import { RailOutlinePane } from "../components/RailOutlinePane";
 import { HistorySidebar } from "../components/HistorySidebar";
 import { createSidebarMotion } from "../components/sidebar-motion";
 import { StatusBarPane } from "../components/StatusBarPane";
-import { UpdateDialog } from "../components/UpdateDialog";
+import { ConfirmDialog } from "../components/ConfirmDialog";
+import { isUpdateRestartPromptOpen, confirmInlineUpdateRestart, dismissInlineUpdateRestart, updateRestartBusy, updateRestartError, inlineUpdateInfo } from "../store";
+import { ERROR } from "../components/ui-tokens";
 import { BoardSheet } from "../components/board/BoardSheet";
 import { AppButton, IconButton, TitleBarButton } from "../components/ui-buttons";
 import { PlusFrameButton } from "../../ui/PlusFrameButton";
@@ -491,7 +493,23 @@ export function WritePage(): JSX.Element {
 
             <StatusBarPane />
             <NotesDialog />
-            <UpdateDialog />
+            <ConfirmDialog
+              testID="updateRestartDialog"
+              confirmTestID="updateRestartConfirm"
+              cancelTestID="updateRestartLater"
+              open={isUpdateRestartPromptOpen()}
+              title="重启完成安装"
+              message={"新版本 v" + String(inlineUpdateInfo()?.latest ?? "") + " 已下载完成，是否现在重启应用完成安装？"}
+              confirmLabel="重启完成安装"
+              cancelLabel="稍后重启"
+              busy={updateRestartBusy()}
+              onConfirm={() => { void confirmInlineUpdateRestart(); }}
+              onCancel={() => dismissInlineUpdateRestart()}
+            >
+              <If when={updateRestartError() !== ""}>
+                <Text testID="updateRestartError" style={{ fontFamily: UI_FONT, fontSize: 13, lineHeight: 20, color: ERROR }}>{updateRestartError()}</Text>
+              </If>
+            </ConfirmDialog>
             <AboutDialog />
             <If when={Boolean(panel() === "export" || saveAs() !== null)}><ExportDialog /></If>
             <View testID="writeMainFrame" style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0, borderWidth: isLightPalette() ? 0 : 1, borderColor: DARK_PANEL_BORDER, borderTopLeftRadius: RADIUS_LG, borderBottomLeftRadius: RADIUS_LG, borderTopRightRadius: historyMotion.mounted() ? RADIUS_LG : 0, borderBottomRightRadius: historyMotion.mounted() ? RADIUS_LG : 0, pointerEvents: "none" }} />

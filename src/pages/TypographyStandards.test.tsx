@@ -28,7 +28,6 @@ const AFFECTED_FILES = [
   "src/components/ExportDialog.tsx",
   "src/components/AboutDialog.tsx",
   "src/components/NewBookDialog.tsx",
-  "src/components/UpdateDialog.tsx",
   "src/components/NotesDialog.tsx",
   "src/components/FilePickerDialog.tsx",
   "src/components/ContextDialog.tsx",

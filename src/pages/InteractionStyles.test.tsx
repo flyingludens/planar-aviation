@@ -450,15 +450,8 @@ test("目录抽屉工具钮与通用弹窗：工具钮悬停变色；检查更�
       await expectHoverCycle(app, id, "id:railDrawerBody", FD_TEXT_HOVER);
     }
 
-    // 检查更新：弹窗出现，常驻侧栏保持展开；底部「关闭」文字钮悬停变 #2b2b2d，点击关闭弹窗。
-    await app.press("id:rail-update");
-    await app.waitFor("id:updateDialog");
-    expect(app.shows("id:railDrawerBody")).toBe(true);
-    await app.hover("id:updateClose");
-    await app.wait(260);
-    expect(app.viewStyle("id:updateClose").backgroundColor).toBe(FD_TEXT_HOVER);
-    await app.press("id:updateClose");
-    await app.waitUntil(() => !app.shows("id:updateDialog"));
+    // 检查更新改为行内子按钮，不再弹出独立更新窗口；此处确认未打开任何更新弹窗。
+    expect(app.shows("id:updateDialog")).toBe(false);
 
     // 关于：从目录进入，仅保留右上角关闭钮。
     await app.press("id:rail-about");
