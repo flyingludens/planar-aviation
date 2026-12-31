@@ -8,8 +8,9 @@
  */
 import type { JSX } from "nsh";
 import { Text, View, keymap, signal } from "nsh";
-import { ACCENT_TINT_STRONG, INK_PRIMARY, SURFACE_HIGH } from "./ui-tokens";
+import { FdButton } from "fang-material-style-nsh";
 import type { ChordShape } from "../store";
+import { stopPolishIfRunning } from "../store";
 
 const BASE_KEYS = [
   ..."abcdefghijklmnopqrstuvwxyz0123456789".split(""),
@@ -40,7 +41,7 @@ function parseKeystroke(ks: string): ChordShape | null {
 function CaptureBindings(props: { onCapture: (chord: ChordShape) => void; onCancel: () => void }): JSX.Element {
   // Escape 取消录制（不冒泡成关抽屉）
   try {
-    keymap.bind("escape", () => props.onCancel(), { when: "always", passThrough: false });
+    keymap.bind("escape", () => { if (stopPolishIfRunning()) return; props.onCancel(); }, { when: "always", overFocused: true, passThrough: false });
   } catch { /* ignore */ }
   for (const prefix of MOD_PREFIXES) {
     for (const k of BASE_KEYS) {
@@ -49,7 +50,7 @@ function CaptureBindings(props: { onCapture: (chord: ChordShape) => void; onCanc
         keymap.bind(ks, () => {
           const c = parseKeystroke(ks);
           if (c !== null) props.onCapture(c);
-        }, { when: "always", passThrough: false });
+        }, { when: "always", overFocused: true, passThrough: false });
       } catch {
         // macOS 保留键（如 ⌘H/⌘Q/⌘W）不可绑定，静默跳过
       }
@@ -71,29 +72,16 @@ export function ChordRecorderButton(props: ChordRecorderButtonProps): JSX.Elemen
   const recording = signal(false);
   return (
     <>
-      <View
+      <FdButton
         testID={`chord-recorder-${props.gesture}`}
-        role="button"
-        accessibilityLabel={props.gesture}
-        accessibilityState={{ expanded: recording() }}
+        variant="outlined"
+        compact
+        class="min-w-16"
+        accessibilityLabel={recording() ? "正在录制快捷键" : "快捷键 " + props.label}
         onPress={() => recording.set(!recording())}
-        style={{
-          minWidth: 64,
-          height: 24,
-          paddingHorizontal: 8,
-          borderRadius: 4,
-          backgroundColor: recording() ? ACCENT_TINT_STRONG : SURFACE_HIGH,
-          flexDirection: "row",
-          alignItems: "center",
-          justifyContent: "center",
-          cursor: "pointer",
-          flexShrink: 0,
-        }}
       >
-        <Text style={{ fontSize: 12, lineHeight: 18, color: INK_PRIMARY, numberOfLines: 1, textAlign: "center" }}>
-          {recording() ? "请按下组合键…" : props.label}
-        </Text>
-      </View>
+        {recording() ? "请按下组合键…" : props.label}
+      </FdButton>
       <If when={recording()}>
         <CaptureBindings
           onCancel={() => recording.set(false)}

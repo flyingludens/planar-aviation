@@ -142,8 +142,9 @@ test("字体规范渲染：设置页、提供商表格与随笔/上下文弹窗�
     await app.waitFor("id:providerRow-custom:type");
     await app.press("id:providerNew");
     await app.waitFor("id:providerName");
-    expectType(app, "id:providerSettingsPanel >> text:添加提供商", 16, 24, 400);
-    expectType(app, "id:providerSettingsPanel >> text:接口地址 >> nth=0", 13, 18, 400);
+    // 需求更新：添加提供商改为独立弹窗窗口，标题走窗口标题字阶 24/32 400，字段标签仍 13/18 400。
+    expectType(app, "id:modelProviderDialog >> text:添加提供商", 24, 32, 400);
+    expectType(app, "id:modelProviderDialog >> text:接口地址 >> nth=0", 13, 18, 400);
     await app.press("id:providerCancel");
     await app.waitUntil(() => !app.shows("id:providerName"));
     await app.press("id:providerRow-custom:type");

@@ -91,6 +91,18 @@ test("点子按钮开始安装：下载中子按钮显示安装进度，完成�
 
     releaseDownload();
     await app.waitFor("id:updateRestartDialog", { timeout: 5000 });
+    // 紧凑弹窗布局守护：400 宽、自适应紧凑高度、16px 标题、按钮不贴正文且底部无冗余空白
+    await app.waitUntil(() => Math.abs((app.layout("id:updateRestartDialog")?.height ?? 0) - Math.round(app.layout("id:updateRestartDialog")?.height ?? 0)) < 2 && (app.layout("id:updateRestartDialog")?.height ?? 999) < 180);
+    const dlgBox = app.layout("id:updateRestartDialog")!;
+    const msgBox = app.layout("id:updateRestartDialogMessage")!;
+    const btnBox = app.layout("id:updateRestartConfirm")!;
+    expect(dlgBox.width).toBe(400);
+    expect(dlgBox.height).toBeLessThan(180);
+    expect(app.spanStyle("id:updateRestartDialogHeader >> text:重启完成安装").fontSize).toBe(16);
+    expect(btnBox.y).toBeGreaterThanOrEqual(msgBox.y + msgBox.height + 16);
+    const bottomSlack = dlgBox.y + dlgBox.height - (btnBox.y + btnBox.height);
+    expect(bottomSlack).toBeGreaterThanOrEqual(12);
+    expect(bottomSlack).toBeLessThanOrEqual(30);
     expect(app.texts("id:updateRestartDialogMessage").join("")).toContain("0.2.0");
     expect(app.texts("id:updateRestartDialogMessage").join("")).toContain("重启");
 

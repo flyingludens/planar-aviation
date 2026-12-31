@@ -53,6 +53,8 @@ export interface FilePickerDialogProps {
   onPick?: (event: { path: string }) => void;
   /** 关闭回调。 */
   onClose?: () => void;
+  /** 原生父窗口 id：从设置窗口打开时传 settings，保证选择器浮在设置上方。 */
+  parentId?: string;
 }
 
 export function FilePickerDialog(props: FilePickerDialogProps): JSX.Element {
@@ -153,6 +155,7 @@ export function FilePickerDialog(props: FilePickerDialogProps): JSX.Element {
       scroll={false}
       flush
       titleDivider
+      parentId={props.parentId}
       onClose={() => props.onClose?.()}
     >
       <View style={{ flex: 1, minHeight: 0, flexDirection: "column" }}>
@@ -214,6 +217,7 @@ export function GlobalFilePicker(): JSX.Element {
       startPath={library()}
       title={(picker()?.mode ?? "directory") === "file" ? "选择文件" : "选择目录"}
       confirmLabel="打开"
+      parentId={picker()?.surface === "settings" ? "settings" : "main"}
       onPick={({ path }) => resolvePicker(path)}
       onClose={() => resolvePicker(null)}
     />

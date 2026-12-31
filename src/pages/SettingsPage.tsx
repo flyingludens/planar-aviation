@@ -11,6 +11,7 @@ import {
   closeSettingsPage,
   loadContext,
   loadModelsPage,
+  notice,
   picker,
   setSettingsSection,
   settingsSection,
@@ -25,7 +26,7 @@ import { GlobalFilePicker } from "../components/FilePickerDialog";
 import { ContextPanel } from "../components/ContextPanel";
 import { createSidebarMotion } from "../components/sidebar-motion";
 import { IconButton } from "../components/ui-buttons";
-import { BG_PAGE, BORDER_EDGE, DARK_PANEL_BORDER, isLightPalette, INK_PRIMARY, INK_SECONDARY, PAGE_TITLE_FONT, PAGE_TITLE_LH, PAGE_TITLE_WEIGHT, RADIUS_LG, SPACE_5,
+import { BG_PAGE, BORDER_EDGE, DARK_PANEL_BORDER, ERROR, FONT_MD, isLightPalette, INK_PRIMARY, INK_SECONDARY, LH_MD, PAGE_TITLE_FONT, PAGE_TITLE_LH, PAGE_TITLE_WEIGHT, RADIUS_LG, SPACE_5,
   UI_FONT,
 } from "../components/ui-tokens";
 import {
@@ -229,6 +230,29 @@ export function SettingsPage(): JSX.Element {
           }}
         />
       </View>
+      <If when={notice().text !== "" && (notice().surface ?? "main") === "settings"}>
+        <View
+          testID="settingsNotice"
+          role="status"
+          style={{
+            position: "absolute",
+            right: 24,
+            bottom: 16,
+            maxWidth: 460,
+            paddingLeft: 14,
+            paddingRight: 14,
+            paddingTop: 8,
+            paddingBottom: 8,
+            borderRadius: RADIUS_LG,
+            backgroundColor: BG_PAGE,
+            borderWidth: 1,
+            borderColor: isLightPalette() ? BORDER_EDGE : DARK_PANEL_BORDER,
+            zIndex: 90,
+          }}
+        >
+          <Text testID="settingsNoticeText" style={{ fontFamily: UI_FONT, fontSize: FONT_MD, lineHeight: LH_MD, color: notice().tone === "error" ? ERROR : INK_PRIMARY }}>{notice().text}</Text>
+        </View>
+      </If>
       <If when={picker() !== null && picker()?.surface === "settings"}>
         <GlobalFilePicker />
       </If>

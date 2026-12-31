@@ -6,6 +6,7 @@ import { View, Text, Scroll, signal, untracked } from "nsh";
 import { FdButton, FdCard, FdListRow } from "fang-material-style-nsh";
 import { ERROR, INK_PRIMARY, INK_SECONDARY, INK_TERTIARY, POSITIVE } from "../ui-tokens";
 import { BoardPageHeader } from "./BoardPageHeader";
+import { ConfirmDialog } from "../ConfirmDialog";
 import {
   SOURCE_LABELS,
   STATUS_LABELS,
@@ -110,6 +111,7 @@ function ProposalDetailBody(props: {
 export function ProposalsPage(): JSX.Element {
   const busy = signal(false);
   const pickedId = signal<string>("");
+  const doomedId = signal<string>("");
 
   untracked(() => {
     void loadProposals().catch(() => {});
@@ -210,7 +212,7 @@ export function ProposalsPage(): JSX.Element {
                       row={r()}
                       busy={() => busy()}
                       onAnswer={answerById}
-                      onDiscard={discardById}
+                      onDiscard={(id: string) => { if (!busy()) doomedId.set(id); }}
                     />
                   )}
                 </Each>
@@ -219,6 +221,25 @@ export function ProposalsPage(): JSX.Element {
           </View>
         </View>
       </If>
+      {doomedId() !== "" ? (
+        <ConfirmDialog
+          open={true}
+          testID="proposalDeleteDialog"
+          confirmTestID="proposalDeleteConfirm"
+          cancelTestID="proposalDeleteCancel"
+          title="删除这条提案记录？"
+          message="这条提案记录会从磁盘删除，删除后无法恢复。"
+          confirmLabel="删除"
+          cancelLabel="取消"
+          busy={busy()}
+          onCancel={() => { if (!busy()) doomedId.set(""); }}
+          onConfirm={() => {
+            const targetId = doomedId();
+            doomedId.set("");
+            if (targetId !== "") void discardById(targetId);
+          }}
+        />
+      ) : null}
     </View>
   );
 }

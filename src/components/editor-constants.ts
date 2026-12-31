@@ -52,6 +52,15 @@ export function clockTime(at: number): string {
   return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+/** 上次保存时间精确到秒：手动保存后同一分钟内也能看到时间变化。 */
+export function clockTimeSeconds(at: number): string {
+  const value = Number(at);
+  if (!Number.isFinite(value) || value <= 0) return "";
+  const d = new Date(value);
+  const pad = (n: number): string => String(n).padStart(2, "0");
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
 /** 原版 logic.js:488-490 timeOf。 */
 export function timeOf(at: any): string {
   return Number.isFinite(at) ? new Date(Number(at)).toLocaleString() : "";

@@ -55,8 +55,8 @@ test("状态层直调领域函数：打开书库、建书开书、改正文经 s
     const onDisk = await readBook(libDir, folder);
     expect(onDisk.book.chapters.length).toBe(1);
     expect(onDisk.book.chapters[0].text).toBe("新写的一段话");
-    const manuscript = await readTextFile(join(libDir, folder, "manuscript.md"));
-    expect(manuscript).toContain("新写的一段话");
+    // 锚点跟随：保存不再镜像写 manuscript.md，正文落盘直接验 book.json。
+    expect(String(await readTextFile(join(libDir, folder, "book.json")))).toContain("新写的一段话");
 
     closeBook();
     await sleep(250);

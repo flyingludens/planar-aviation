@@ -7,7 +7,7 @@
 import type { JSX } from "nsh";
 import { Text, Image, View, cleanup, reduceMotion, signal } from "nsh";
 import { Tooltip } from "nsh/base";
-import { activeDetailDepth, isCodeLayerOpen, maxWorkspaceDetailDepth, openCodeLayer, setActiveDetailDepth, workspaceNode } from "../store";
+import { activeDetailDepth, isCodeLayerOpen, openCodeLayer, setActiveDetailDepth, workspaceNode } from "../store";
 import { svgUri } from "./canvas-svgs";
 import { BORDER_POPOVER, FONT_SM, INK_PRIMARY, LH_SM, RADIUS_SM, SHADOW_MENU, SURFACE_POPOVER, UI_FONT, isLightPalette } from "./ui-tokens";
 
@@ -110,7 +110,7 @@ export function DetailLayerStack(): JSX.Element {
   };
   const hoveredLabel = (): string => {
     const it = items()[hoverIndex()] ?? 1;
-    return it === "code" ? "编码层" : "第" + String(it) + "层";
+    return it === "code" ? "编码层" : "显示层";
   };
   const onEnterPlate = (id: string): void => {
     enterStack();
@@ -127,11 +127,7 @@ export function DetailLayerStack(): JSX.Element {
   };
 
   const items = (): StackItem[] => {
-    const max = Math.max(1, maxWorkspaceDetailDepth());
-    const list: StackItem[] = [];
-    for (let d = 1; d <= max; d++) list.push(d);
-    list.push("code");
-    return list;
+    return [1, "code"]; // 固定两层：显示层 + 编码层，不提供新增第 N 层菱形
   };
   const itemId = (it: StackItem): string => (it === "code" ? "code" : String(it));
   const itemActive = (it: StackItem): boolean => (it === "code" ? isCodeLayerOpen() : !isCodeLayerOpen() && activeDetailDepth() === it);
@@ -224,7 +220,7 @@ export function DetailLayerStack(): JSX.Element {
               const it = itFn();
               const idx = (): number => items().indexOf(it);
               const id = itemId(it);
-              const label = it === "code" ? "切换到编码层" : "切换到第" + String(it) + "层";
+              const label = it === "code" ? "切换到编码层" : "切换到显示层";
               return (
                 <View
                   testID={"detailStackPoly-" + id}

@@ -58,6 +58,7 @@ import {
   boardProposal,
   boardDecisions,
   removeBoardEntity,
+  stopPolishIfRunning,
   panel,
   paletteEpoch,
 } from "../../store";
@@ -71,7 +72,7 @@ const BOARD_TABS: { key: string; label: string }[] = [
   { key: "proposals", label: "提案" },
   { key: "overview", label: "概览" },
   { key: "versions", label: "版本" },
-  { key: "writingStyle", label: "流派" },
+  { key: "writingStyle", label: "风格" },
 ];
 
 const EASE_GLASS_OUT = Easing.bezier(0.22, 1, 0.36, 1);
@@ -239,6 +240,7 @@ export function BoardSheet(props: { onClose?: () => void }): JSX.Element {
   effect(() => {
     if (panel() !== "board") return;
     return keymap.bind("escape", () => {
+      if (stopPolishIfRunning()) return;
       if (hasOpenAppDialog()) return;
       if (dooming() !== null) {
         dooming.set(null);

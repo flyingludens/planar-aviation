@@ -22,10 +22,12 @@ const arr = (v) => (Array.isArray(v) ? v : [])
  *   <library>/<book-folder>/book.json
  *   <library>/<book-folder>/mosaic.json
  *   <library>/<book-folder>/notes.json
- *   <library>/<book-folder>/chapters/*.md
- *   <library>/<book-folder>/manuscript.md
  *   <library>/<book-folder>/snapshots/*.json
  *   <library>/<book-folder>/proposals/*.json
+ *
+ * Markdown is derived output computed by renderMarkdown on demand, never mirrored onto disk per
+ * save. Legacy chapters/*.md and manuscript.md files on disk are left untouched. manuscript.md is
+ * written once only when removing a book from the shelf while keeping its files (removeFiles:false).
  *
  * The folder name is derived from the title so the writer can find a book in Finder without
  * opening the app; the id inside book.json is what the plugin addresses, so renaming the
@@ -304,6 +306,72 @@ export async function writeWritingStyles(library, folder, value) {
   return normalized
 }
 
+/** Move a pre-shared per-book writing-styles file to the library root once, on open. */
+async function migrateSharedWritingStylesOnOpen(library, sharedStylesText, legacyStylesText) {
+  if (sharedStylesText !== undefined || legacyStylesText === undefined) return
+  // The old per-book file is left in place; it is no longer read once the shared file exists.
+  // A read-only library keeps using the legacy file rather than failing to open.
+  try {
+    await writeFileAtomic(writingStylesPath(library), JSON.stringify(parseWritingStyles(legacyStylesText), null, 2))
+  } catch { /* read-only library */ }
+}
+
+/**
+ * Open-time, one-off legacy migration writes for a book that already parsed cleanly. Pure reads
+ * (listBooks, shelf listing) do not call this: only readBook triggers migration on open.
+ *
+ * Migrates inline notes to notes.json, an inline mosaic board to mosaic.json, and stamps a missing
+ * book id into book.json — always flushing mosaic.json before rewriting book.json, because
+ * serializeBook drops mosaic and would otherwise delete a pre-split board.
+ */
+async function migrateLegacyBookOnOpen({ library, folder, file, text, parsed, book, notesPresent, boardText, boardToken, savedAt }) {
+  const migrateNotes = async () => {
+    // An unreadable file counts as present: the notes in book.json must not be written over it.
+    if (notesPresent || book.notes.length === 0) return false
+    try {
+      await writeFileAtomic(notesPath(library, folder), JSON.stringify({ schemaVersion: 1, notes: book.notes }, null, 2))
+      return true
+    } catch { return false }
+  }
+  // Answers the board token this leaves on disk, or null when the move failed (caller then skips
+  // rewriting book.json rather than losing the inline board).
+  const flushInlineBoard = async () => {
+    if (boardText !== undefined) return hashText(boardText)
+    if (parsed?.mosaic === undefined) return NO_BOOK_TOKEN
+    try { return (await writeMosaic(library, { mosaic: book.mosaic, folder })).token } catch { return null }
+  }
+  if (typeof parsed.id === 'string' && parsed.id !== '') {
+    let token = hashText(text)
+    let writtenAt = savedAt ?? await modifiedTime(file)
+    if (await migrateNotes()) {
+      // The board goes out first: if that write fails, book.json keeps its inline board.
+      const flushed = await flushInlineBoard()
+      if (flushed !== null) {
+        if (flushed !== NO_BOOK_TOKEN) boardToken = flushed
+        const rewritten = serializeBook(book)
+        await writeFileAtomic(file, rewritten)
+        token = hashText(rewritten)
+        writtenAt = Date.now()
+      }
+    }
+    return { token, boardToken, savedAt: writtenAt }
+  }
+  // A book written before ids existed gets one persisted on first open so later loads agree on it.
+  await migrateNotes()
+  const flushed = await flushInlineBoard()
+  if (flushed === null) {
+    return { token: hashText(text), boardToken, savedAt: savedAt ?? await modifiedTime(file) }
+  }
+  if (flushed !== NO_BOOK_TOKEN) boardToken = flushed
+  const stamped = serializeBook(book)
+  try {
+    await writeFileAtomic(file, stamped)
+    return { token: hashText(stamped), boardToken, savedAt: await modifiedTime(file) }
+  } catch {
+    return { token: hashText(text), boardToken, savedAt: savedAt ?? await modifiedTime(file) }
+  }
+}
+
 export async function readBook(library, folder) {
   const dir = bookDir(library, folder)
   const file = bookPath(library, folder)
@@ -322,12 +390,7 @@ export async function readBook(library, folder) {
   const sharedStylesText = await readTextFile(writingStylesPath(library))
   const legacyStylesText = sharedStylesText === undefined
     ? await readTextFile(legacyWritingStylesFile) : undefined
-  if (sharedStylesText === undefined && legacyStylesText !== undefined) {
-    // Move a pre-shared style library to the library root on first read. The old per-book file is
-    // left in place; it is no longer read once the shared file exists. A read-only library keeps
-    // using the legacy file rather than failing to open.
-    try { await writeFileAtomic(writingStylesPath(library), JSON.stringify(parseWritingStyles(legacyStylesText), null, 2)) } catch { /* keep legacy */ }
-  }
+  await migrateSharedWritingStylesOnOpen(library, sharedStylesText, legacyStylesText)
   const notes = parseNotes(notesText)
   // A notes file that exists but does not parse occupies the slot: it is backed up once here, and
   // nothing may replace it from the manifest in the same read.
@@ -345,31 +408,6 @@ export async function readBook(library, folder) {
     book.activeWritingStyleId = saved.activeId
     book.activeWritingStyle = saved.writingStyles.find((row) => row.id === saved.activeId) ?? null
     return book
-  }
-  // A book written before notes were split still carries them in book.json. Move them out on
-  // the first read so the file the writer opens matches the current layout.
-  const migrateNotes = async (book) => {
-    // An unreadable file counts as present: the notes in book.json must not be written over it.
-    if (notesPresent || book.notes.length === 0) return false
-    try {
-      await writeFileAtomic(notesFile, JSON.stringify({ schemaVersion: 1, notes: book.notes }, null, 2))
-      return true
-    } catch { return false }
-  }
-  /**
-   * Move a board that still lives inside book.json out to mosaic.json, before book.json is
-   * rewritten for ANY other reason.
-   *
-   * `serializeBook` drops `mosaic` on purpose, so a rewrite for an unrelated migration (stamping an
-   * id, moving notes out) deleted a pre-split book's board without ever writing mosaic.json — the
-   * board was simply gone on the next read. Answers the token of the board file this call leaves
-   * behind, or `null` when the move could not be made, so the caller skips the rewrite rather than
-   * losing it. The token is what a later board write must match, exactly like the manuscript's.
-   */
-  const flushInlineBoard = async (parsed, book) => {
-    if (boardText !== undefined) return hashText(boardText)
-    if (parsed?.mosaic === undefined) return NO_BOOK_TOKEN
-    try { return (await writeMosaic(library, { mosaic: book.mosaic, folder })).token } catch { return null }
   }
   // When the file was last written: the client's status bar adopts it on load, so a freshly
   // remounted panel shows 已保存 for a saved book instead of guessing.
@@ -415,53 +453,10 @@ export async function readBook(library, folder) {
       savedAt: await modifiedTime(file),
     }
   }
-  // The board's token, updated below if a migration writes the file. Both tokens travel with the
-  // read: the panel saves prose and board separately, and each save is checked against the file it
-  // actually overwrites.
-  let boardToken = boardText === undefined ? NO_BOOK_TOKEN : hashText(boardText)
+  const boardToken = boardText === undefined ? NO_BOOK_TOKEN : hashText(boardText)
   const book = merge(parsed)
-  if (typeof parsed.id === 'string' && parsed.id !== '') {
-    let token = hashText(text)
-    let writtenAt = savedAt ?? await modifiedTime(file)
-    if (await migrateNotes(book)) {
-      // The board goes out first: if that write fails, book.json keeps its inline board.
-      const flushed = await flushInlineBoard(parsed, book)
-      if (flushed !== null) {
-        if (flushed !== NO_BOOK_TOKEN) boardToken = flushed
-        const rewritten = serializeBook(book)
-        await writeFileAtomic(file, rewritten)
-        token = hashText(rewritten)
-        writtenAt = Date.now()
-      }
-    }
-    return { book: withExtras(book), existed: true, recovered: false, token, boardToken, savedAt: writtenAt }
-  }
-  // A book written before ids existed gets one written down HERE, on the first read.
-  //
-  // Minting it per read would be worse than no id at all: the panel remembers a book by it, so a
-  // fresh value on every load would never match twice and the feature would silently do nothing.
-  // The write is the migration, and it happens once — the next read finds the id already there.
-  // The returned token describes the bytes this call actually produced, so the caller's next save
-  // is compared against the file it is really on.
-  //
-  // A failure to write is not a failure to READ: a library on a read-only volume still opens, it
-  // just keeps minting an id per load, which is exactly what it did before this existed.
-  await migrateNotes(book)
-  // Same rule as above: a board still inline in this file must reach mosaic.json before the
-  // rewrite that drops it.
-  const flushed = await flushInlineBoard(parsed, book)
-  if (flushed === null) {
-    const asRead = hashText(text)
-    return { book: withExtras(book), existed: true, recovered: false, token: asRead, boardToken, savedAt: savedAt ?? await modifiedTime(file) }
-  }
-  if (flushed !== NO_BOOK_TOKEN) boardToken = flushed
-  const stamped = serializeBook(book)
-  try {
-    await writeFileAtomic(file, stamped)
-    return { book: withExtras(book), existed: true, recovered: false, token: hashText(stamped), boardToken, savedAt: await modifiedTime(file) }
-  } catch {
-    return { book: withExtras(book), existed: true, recovered: false, token: hashText(text), boardToken, savedAt: savedAt ?? await modifiedTime(file) }
-  }
+  const migrated = await migrateLegacyBookOnOpen({ library, folder, file, text, parsed, book, notesPresent, boardText, boardToken, savedAt })
+  return { book: withExtras(book), existed: true, recovered: false, ...migrated }
 }
 
 /**
@@ -488,17 +483,11 @@ export function renderMarkdown(book) {
   return lines.join('\n')
 }
 
-const mdName = (chapter, index) => {
-  const safe = (chapter.title || 'chapter').replace(/[\\/:*?"<>|\s]+/g, '-').slice(0, 40)
-  return `${String(index + 1).padStart(3, '0')}-${safe || 'chapter'}.md`
-}
-
 /**
  * Write the board on its own.
  *
- * A card drag, a new card, an accepted relation — none of these change a word of prose, and going
- * through `writeBook` for them rewrote book.json plus one markdown file per chapter plus the merged
- * manuscript. This writes one small file.
+ * A card drag, a new card, an accepted relation — none of these change a word of prose. This writes
+ * only mosaic.json, without touching book.json.
  *
  * `expectedBoardToken` guards it exactly as the manuscript's token guards `writeBook`: the board is
  * its own file, and a route that read it before a drag must not write its older copy back over the
@@ -571,8 +560,6 @@ export function writeBook(library, book, options = {}) {
 async function writeBookLocked(library, book, expectedToken, folder, options) {
   const { expectedBoardToken } = options
   const dir = bookDir(library, folder)
-  const chapterDir = join(dir, 'chapters')
-  await ensureDir(chapterDir)
   const normalized = normalizeBook(book)
   const file = bookPath(library, folder)
   assertInside(dir, file)
@@ -614,44 +601,10 @@ async function writeBookLocked(library, book, expectedToken, folder, options) {
   // to notes.json even when the text itself did not change.
   const writeNotesFile = notesChanged
     || (existingNotesText === undefined && (normalized.notes.length > 0 || existingNotes.length > 0))
-  // The first chapter's mirror path, which is what callers show as "the file this saved to".
-  // An empty book has no first chapter, so this stays empty rather than naming a file that is
-  // not there.
-  let first = ''
   if (proseChanged) {
+    // Only book.json is written. Markdown mirrors are derived output rendered on demand; legacy
+    // chapters/*.md and manuscript.md files already on disk are left untouched.
     await writeFileAtomic(file, text)
-    // The Markdown mirror is derived output only; never parsed back.
-    //
-    // Written concurrently rather than one after another: every chapter is its own file, each goes
-    // through `writeAtomic` (a distinct temp file, then a rename), and nothing reads another
-    // chapter's output. Serialising them cost one round trip per chapter on every save — 80
-    // chapters took 23ms instead of 10ms, and every autosave pays that. The prune below still has
-    // to wait for all of them, or it would delete a file that is about to be written.
-    const written = new Set()
-    const pages = normalized.chapters.map((chapter, index) => {
-      const name = mdName(chapter, index)
-      const target = join(chapterDir, name)
-      assertInside(dir, target)
-      written.add(name)
-      if (index === 0) first = target
-      const body = [`## ${chapter.title || '未命名章节'}`, '', chapter.text ?? '', ''].join('\n')
-      return writeFileAtomic(target, body)
-    })
-    await Promise.all(pages)
-    // Prune markdown left behind by deleted or renamed chapters. Only regular
-    // *.md entries directly under chapters/ are considered; writeFileAtomic never
-    // creates non-.md files there, so anything else is not ours to remove.
-    for (const entry of await listDir(chapterDir) ?? []) {
-      const isFile = typeof entry.isFile === 'function' ? entry.isFile() : !entry.isDirectory()
-      if (!isFile || !entry.name.endsWith('.md') || written.has(entry.name)) continue
-      const target = join(chapterDir, entry.name)
-      assertInside(dir, target)
-      await removePath(target)
-    }
-    // The merged manuscript: one file holding the whole book in reading order.
-    const manuscriptPath = join(dir, 'manuscript.md')
-    assertInside(dir, manuscriptPath)
-    await writeFileAtomic(manuscriptPath, renderMarkdown(normalized))
   }
   // A book written before the split carries the board inline and has no mosaic.json yet, which the
   // comparison above already answers as "changed" — the first save moves it out.
@@ -666,8 +619,6 @@ async function writeBookLocked(library, book, expectedToken, folder, options) {
   // re-reading; without this every save after the first looks stale to the next one.
   return {
     savedAt: Date.now(),
-    mdPath: first,
-    manuscriptPath: join(dir, 'manuscript.md'),
     // The token commits to the manuscript bytes, which is what a later prose save must match.
     token: proseChanged ? hashText(text) : hashText(existingRaw ?? text),
     // And the board's own, for the same reason. When the board half was skipped, this is the token
@@ -681,20 +632,44 @@ async function writeBookLocked(library, book, expectedToken, folder, options) {
   }
 }
 
-export async function writeSnapshot(library, book, options = {}) {
+/** How many snapshots one book keeps; older ones are pruned after a new snapshot is written. */
+const SNAPSHOT_KEEP = 20
+
+export function writeSnapshot(library, book, options = {}) {
   const { label, folder } = options
   const dir = bookDir(library, folder)
   const snapDir = join(dir, 'snapshots')
-  await ensureDir(snapDir)
-  const at = Date.now()
-  const id = new Date(at).toISOString().replace(/[:.]/g, '-')
-  const target = join(snapDir, `${id}.json`)
-  assertInside(dir, target)
-  const normalized = normalizeBook(book)
-  // Snapshot the whole tree, not just the leaves: a rollback must restore volume structure too.
-  // A snapshot stores the tree only, for the same reason the book does.
-  await writeFileAtomic(target, JSON.stringify({ id, at, label: label || '快照', nodes: normalized.nodes }, null, 2))
-  return { id, path: target }
+  // Serialize per snapshot dir so two concurrent snapshots cannot collide on a filename or both
+  // prune against a stale directory listing.
+  return serializeByKey(snapDir, async () => {
+    await ensureDir(snapDir)
+    let at = Date.now()
+    let id = new Date(at).toISOString().replace(/[:.]/g, '-')
+    // Two writes in the same millisecond would otherwise overwrite the same <iso>.json file.
+    while (await pathExists(join(snapDir, `${id}.json`))) {
+      at += 1
+      id = new Date(at).toISOString().replace(/[:.]/g, '-')
+    }
+    const target = join(snapDir, `${id}.json`)
+    assertInside(dir, target)
+    const normalized = normalizeBook(book)
+    // Snapshot the whole tree, not just the leaves: a rollback must restore volume structure too.
+    await writeFileAtomic(target, JSON.stringify({ id, at, label: label || '快照', nodes: normalized.nodes }, null, 2))
+    const files = (await listDir(snapDir) ?? [])
+      .filter((entry) => (typeof entry.isFile === 'function' ? entry.isFile() : !entry.isDirectory()) && entry.name.endsWith('.json'))
+    if (files.length > SNAPSHOT_KEEP) {
+      const rows = await Promise.all(files.map(async (entry) => {
+        let atMs = 0
+        try { atMs = Number(JSON.parse(await readTextFile(join(snapDir, entry.name)))?.at) || 0 } catch { /* unreadable: prune first */ }
+        return { name: entry.name, at: atMs }
+      }))
+      rows.sort((a, b) => a.at - b.at || a.name.localeCompare(b.name))
+      // Never prune the snapshot just written, even if a hand-edited file carries a future `at`.
+      const victims = rows.filter((row) => row.name !== `${id}.json`).slice(0, files.length - SNAPSHOT_KEEP)
+      for (const victim of victims) await removePath(join(snapDir, victim.name))
+    }
+    return { id, path: target }
+  })
 }
 
 export async function readSnapshot(library, id, folder) {
@@ -734,12 +709,8 @@ export async function listBooks(library) {
       continue
     }
     const book = normalizeBook(raw)
-    // A book written before ids existed gets one written down here, exactly as `readBook` does it:
-    // the shelf's id has to be the id every later read sees, or the panel remembers a book it can
-    // never find again. One small write, only for such a book; a read-only library still lists it.
-    if (typeof raw?.id !== 'string' || raw.id === '') {
-      try { await writeFileAtomic(manifest, serializeBook(book)) } catch { /* read-only library */ }
-    }
+    // Listing is a pure read: a legacy book missing its id is normalized in memory only; readBook
+    // persists the minted id once when the book is actually opened.
     // "Written" now means the leaf has text: there are no per-paragraph statuses to count.
     const finals = book.chapters.filter((c) => (c.text ?? '') !== '').length
     const total = book.chapters.length
@@ -819,9 +790,15 @@ export async function deleteBook(library, folder, options = {}) {
   const removeFiles = options.removeFiles !== false
   const dir = bookDir(library, folder)
   if (removeFiles) { await removePath(dir, { recursive: true }); return }
-  // "Remove the entry, keep my words": manuscript.md stays on disk as the writer's plain-text
-  // copy, while the manifest, the board and the app-only history go — with no book.json the
-  // folder is no longer a book on the shelf.
+  // "Remove the entry, keep my words": saves no longer mirror manuscript.md, so render it once
+  // here from the current book.json before deleting the manifest. Legacy chapters/*.md and an
+  // older manuscript.md are never bulk-deleted; a broken manifest leaves them as they are.
+  const manifestText = await readTextFile(bookPath(library, folder))
+  if (manifestText !== undefined) {
+    try {
+      await writeFileAtomic(join(dir, 'manuscript.md'), renderMarkdown(JSON.parse(manifestText)))
+    } catch { /* keep removing the shelf entry even if manuscript.md cannot be refreshed */ }
+  }
   await removePath(join(dir, 'book.json'))
   await removePath(join(dir, 'mosaic.json'))
   await removeProposalDir(library, folder)

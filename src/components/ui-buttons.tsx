@@ -6,7 +6,7 @@
  * 并支持 <AppButton>（默认 28 高紧凑胶囊钮）、<IconButton>（28 正圆图标钮）、
  * <TitleBarButton>（顶栏 28 高 14 图标胶囊钮）与 <MenuList>（三点菜单浮层）。
  */
-import { Image, Text, View, signal } from "nsh";
+import { Image, Text, View, signal, token } from "nsh";
 import type { AccessibilityRole, AccessibilityState, JSX, StyleProp, TextStyle, ViewStyle } from "nsh";
 import { Button, Popover, Tooltip } from "nsh/base";
 import {
@@ -294,6 +294,82 @@ export function AppButton(props: AppButtonProps): JSX.Element {
   );
 }
 
+export interface ActionButtonProps {
+  testID?: string;
+  accessibilityLabel?: string;
+  variant?: "text" | "filled" | "tonal" | "outlined";
+  height?: number;
+  minWidth?: number;
+  paddingHorizontal?: number;
+  borderRadius?: number;
+  disabled?: boolean;
+  selected?: boolean;
+  onPress?: () => void;
+  style?: StyleProp<ViewStyle>;
+  children?: JSX.Element | string;
+}
+
+function blendButtonHex(base: string, layer: string, alpha: number): string {
+  const h = (s: string) => s.replace("#", "").slice(0, 6);
+  const b = h(base), l = h(layer);
+  const c = (i: number) => Math.round(parseInt(b.slice(i, i + 2), 16) * (1 - alpha) + parseInt(l.slice(i, i + 2), 16) * alpha).toString(16).padStart(2, "0");
+  return "#" + c(0) + c(2) + c(4);
+}
+
+/**
+ * 统一动作按钮：颜色、悬停/按下混色、禁用透明度与 FdButton 完全一致（token 直读），
+ * 但所有变体共享同一横内距（默认 12）与最小宽（默认 56）、统一 28 高，消除 text 与 filled 并排时一宽一窄的问题。
+ */
+export function ActionButton(props: ActionButtonProps): JSX.Element {
+  const variant = (): string => props.variant ?? "text";
+  const bg = (): string => {
+    if (variant() === "filled") return String(token("fd-color-primary"));
+    if (variant() === "tonal") return FILL_SELECTED;
+    return "transparent";
+  };
+  const labelColor = (): string => (variant() === "filled" ? String(token("fd-color-on-primary")) : INK_PRIMARY);
+  return (
+    <Button
+      testID={props.testID}
+      accessibilityLabel={props.accessibilityLabel}
+      disabled={props.disabled}
+      selected={props.selected}
+      onPress={props.onPress}
+      style={[
+        {
+          height: props.height ?? 28,
+          minHeight: props.height ?? 28,
+          minWidth: props.minWidth ?? 56,
+          paddingHorizontal: props.paddingHorizontal ?? 12,
+          paddingVertical: 0,
+          borderRadius: props.borderRadius ?? RADIUS_PILL,
+          borderWidth: variant() === "outlined" ? 0.5 : 0,
+          borderColor: variant() === "outlined" ? BORDER_DIVIDER : "transparent",
+          backgroundColor: bg(),
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "center",
+          flexShrink: 0,
+          cursor: props.disabled ? "default" : "pointer",
+          ...STATE_TRANSITION,
+        },
+        props.style,
+      ]}
+      hoverStyle={{ backgroundColor: variant() === "filled"
+        ? blendButtonHex(String(token("fd-color-primary")), String(token("fd-color-on-primary")), Number(token("fd-opacity-hover")))
+        : String(token("fd-state-hover")) }}
+      activeStyle={{ backgroundColor: variant() === "filled"
+        ? blendButtonHex(String(token("fd-color-primary")), String(token("fd-color-on-primary")), Number(token("fd-opacity-pressed")))
+        : String(token("fd-state-pressed")) }}
+      disabledStyle={{ opacity: token("fd-opacity-disabled") }}
+    >
+      {typeof props.children === "string"
+        ? <Text style={{ fontSize: FONT_MD, lineHeight: LH_SM, fontWeight: 400, color: labelColor(), numberOfLines: 1, flexShrink: 0 }}>{props.children}</Text>
+        : props.children}
+    </Button>
+  );
+}
+
 export interface IconButtonProps {
   /** 测试定位标识。 */
   testID?: string;
@@ -513,18 +589,21 @@ export function ActionMenu(props: ActionMenuProps): JSX.Element {
             style={{
               width: 20,
               height: 20,
+              minWidth: 20,
+              minHeight: 20,
               padding: 0,
               borderWidth: 0,
+              borderColor: "transparent",
               borderRadius: RADIUS_PILL,
-              backgroundColor: "transparent",
+              backgroundColor: expanded() ? FILL_HOVER : "transparent",
               alignItems: "center",
               justifyContent: "center",
               opacity: expanded() ? 1 : (props.triggerOpacity ?? 1),
               cursor: "pointer",
               ...STATE_TRANSITION,
             }}
-            hoverStyle={{ opacity: 1 }}
-            activeStyle={{ opacity: 1 }}
+            hoverStyle={{ backgroundColor: FILL_HOVER }}
+            activeStyle={{ backgroundColor: FILL_ACTIVE }}
           >
             <DotsGlyph color={expanded() ? INK_PRIMARY : INK_TERTIARY} />
           </Button>

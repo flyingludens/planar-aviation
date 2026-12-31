@@ -1,24 +1,24 @@
 /**
- * 导出弹窗（原版 shared/save-dialog.js），使用统一无标题窗口 TitlelessWindow 与默认紧凑 AppInput / FdSelect / FdButton。
+ * 导出弹窗：与 ConfirmDialog / 新建类弹窗统一的紧凑表单弹窗骨架，支持 Markdown 与 PDF 两种格式。
  */
 import type { JSX } from "nsh";
-import { Text, View, signal, untracked } from "nsh";
-import { FdButton, FdSelect } from "fang-material-style-nsh";
+import { View, signal, untracked } from "nsh";
+import { FdSelect } from "fang-material-style-nsh";
 import { AppInput } from "./app-input";
-import { TitlelessWindow } from "./TitlelessWindow";
+import { CompactFormDialog } from "./CompactFormDialog";
+import { ActionButton } from "./ui-buttons";
+import { DLG_INLINE_ROW_STYLE, DialogBodyText, DialogField } from "./dialog-typography";
 import {
   browseDirectory,
   closePanel,
   closeSaveAs,
-  currentFolder,
   exportBook,
-  library,
+  exportBookPdf,
   panel,
   pickDirectory,
   prepareExport,
   saveAs,
 } from "../store";
-import { FONT_MD, FONT_SM, INK_PRIMARY, LH_SM, SPACE_2, SPACE_3, UI_FONT } from "./ui-tokens";
 
 const joinPath = (base: string, tail: string): string => {
   const b = base.replace(/\/+$/, "");
@@ -28,21 +28,35 @@ const joinPath = (base: string, tail: string): string => {
   return `${b}/${t}`;
 };
 
+function placeOptions(home: string, current: string): Array<{ value: string; label: string }> {
+  if (home === "") return [];
+  const opts = [
+    { value: joinPath(home, "Desktop"), label: "桌面" },
+    { value: joinPath(home, "Documents"), label: "文稿" },
+    { value: joinPath(home, "Downloads"), label: "下载" },
+  ];
+  if (current !== "" && !opts.some((o) => o.value === current)) opts.push({ value: current, label: current });
+  return opts;
+}
+
+function nameWithFormat(name: string, fmt: "md" | "pdf"): string {
+  const stem = name.trim().replace(/\.(md|markdown|pdf|txt)$/i, "");
+  return (stem === "" ? "manuscript" : stem) + (fmt === "pdf" ? ".pdf" : ".md");
+}
+
 export function ExportDialog(): JSX.Element {
   const filename = signal(String(saveAs()?.name ?? "manuscript.md"));
+  const format = signal<"md" | "pdf">("md");
   const place = signal("");
   const homeDir = signal("");
-  const bookDir = signal("");
   const busy = signal(false);
   const errorText = signal("");
 
   untracked(() => {
-    const base = library();
-    bookDir.set(base === "" ? "" : joinPath(base, currentFolder()));
     void browseDirectory("").then((directory: any) => {
       const home = typeof directory?.path === "string" ? directory.path : "";
       homeDir.set(home);
-      if (place() === "") place.set(home);
+      if (place() === "" && home !== "") place.set(joinPath(home, "Desktop"));
     });
     if (saveAs() === null) {
       void prepareExport()
@@ -72,7 +86,7 @@ export function ExportDialog(): JSX.Element {
     errorText.set("");
     void (async () => {
       try {
-        const res = await exportBook(place().trim(), name);
+        const res = format() === "pdf" ? await exportBookPdf(place().trim(), name) : await exportBook(place().trim(), name);
         if (!res.ok) {
           errorText.set(res.error ?? "导出失败：文件没有保存到本地。");
           return;
@@ -88,81 +102,88 @@ export function ExportDialog(): JSX.Element {
   };
 
   return (
-    <TitlelessWindow
+    <CompactFormDialog
       id="dialog-export"
-      open={panel() === "export"}
-      title="导出书籍"
       testID="exportDialog"
-      width={380}
-      height={280}
-      onClose={closeDialog}
+      title="导出书籍"
+      width={400}
+      open={panel() === "export"}
+      initialHeight={370}
+      cancelTestID="exportCancel"
+      confirmTestID="exportConfirm"
+      confirmLabel="导出"
+      confirmAccessibilityLabel="导出"
+      confirmDisabled={filename().trim() === ""}
+      busy={busy()}
+      onCancel={closeDialog}
+      onConfirm={() => { void runSave(); }}
     >
-      <View style={{ width: "100%", flexDirection: "column", gap: SPACE_2, minWidth: 0 }}>
-        <View style={{ flexDirection: "column", gap: 4, minWidth: 0 }}>
-          <Text style={{ fontFamily: UI_FONT, fontSize: FONT_MD, lineHeight: LH_SM, fontWeight: 400, color: INK_PRIMARY }}>保存为</Text>
-          <AppInput
-            testID="exportNameInput"
-            value={filename()}
-            onChange={({ value }) => filename.set(value ?? "")}
-            onSubmit={() => { void runSave(); }}
-            accessibilityLabel="保存为"
-            disabled={busy()}
-            class="w-full min-w-0"
-          />
-        </View>
-        <View style={{ flexDirection: "column", gap: 4, minWidth: 0 }}>
-          <Text style={{ fontFamily: UI_FONT, fontSize: FONT_MD, lineHeight: LH_SM, fontWeight: 400, color: INK_PRIMARY }}>位置</Text>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE_3, minWidth: 0 }}>
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <FdSelect
-                testID="exportPlaceSelect"
-                variant="filled"
-                options={[
-                  { value: homeDir(), label: "主目录" },
-                  { value: bookDir(), label: "书籍目录" },
-                ]}
-                value={place()}
-                placeholder="主目录"
-                disabled={busy()}
-                onChange={({ value: v }) => {
-                  if (v !== null) place.set(v);
-                }}
-              />
-            </View>
-            <FdButton
-              testID="exportBrowse"
-              accessibilityLabel="选择目录"
-              variant="text"
+      <DialogField label="保存为">
+        <AppInput
+          testID="exportNameInput"
+          value={filename()}
+          onChange={({ value }) => filename.set(value ?? "")}
+          onSubmit={() => { void runSave(); }}
+          accessibilityLabel="保存为"
+          disabled={busy()}
+          class="w-full min-w-0"
+        />
+      </DialogField>
+      <DialogField label="格式">
+        <FdSelect
+          testID="exportFormatSelect"
+          variant="filled"
+          options={[
+            { value: "md", label: "Markdown（.md）" },
+            { value: "pdf", label: "PDF 文档（.pdf）" },
+          ]}
+          value={format()}
+          placeholder="Markdown（.md）"
+          disabled={busy()}
+          onChange={({ value: v }) => {
+            if (v === "md" || v === "pdf") {
+              format.set(v);
+              filename.set(nameWithFormat(filename(), v));
+            }
+          }}
+        />
+      </DialogField>
+      <DialogField label="位置">
+        <View style={DLG_INLINE_ROW_STYLE}>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <FdSelect
+              testID="exportPlaceSelect"
+              variant="filled"
+              options={placeOptions(homeDir(), place())}
+              value={place()}
+              placeholder="桌面"
               disabled={busy()}
-              onPress={() => {
-                void (async () => {
-                  const picked = await pickDirectory();
-                  if (picked !== null && picked !== undefined) place.set(String(picked));
-                })();
+              onChange={({ value: v }) => {
+                if (v !== null) place.set(v);
               }}
-            >
-              选择目录
-            </FdButton>
+            />
           </View>
-        </View>
-        <If when={errorText() !== ""}>
-          <View testID="exportError" style={{ flexShrink: 0 }}>
-            <Text style={{ fontFamily: UI_FONT, fontSize: FONT_SM, lineHeight: LH_SM, color: INK_PRIMARY }}>{errorText()}</Text>
-          </View>
-        </If>
-        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: SPACE_3 }}>
-          <FdButton testID="exportCancel" variant="text" onPress={closeDialog}>取消</FdButton>
-          <FdButton
-            testID="exportConfirm"
-            accessibilityLabel="导出"
-            variant="filled"
-            disabled={busy() || filename().trim() === ""}
-            onPress={() => { void runSave(); }}
+          <ActionButton
+            testID="exportBrowse"
+            accessibilityLabel="选择目录"
+            variant="text"
+            disabled={busy()}
+            onPress={() => {
+              void (async () => {
+                const picked = await pickDirectory();
+                if (picked !== null && picked !== undefined) place.set(String(picked));
+              })();
+            }}
           >
-            导出
-          </FdButton>
+            选择目录
+          </ActionButton>
         </View>
-      </View>
-    </TitlelessWindow>
+      </DialogField>
+      {errorText() !== "" ? (
+        <View testID="exportError">
+          <DialogBodyText>{errorText()}</DialogBodyText>
+        </View>
+      ) : null}
+    </CompactFormDialog>
   );
 }

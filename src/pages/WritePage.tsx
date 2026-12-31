@@ -26,6 +26,11 @@ import {
   RAIL_SIDEBAR_MIN_W,
   openPanel,
   panel,
+  polishRunning,
+  saveConflict,
+  resolveSaveConflictKeepMine,
+  resolveSaveConflictLoadDisk,
+  stopPolish,
   railOpen,
   railSidebarWidth,
   saveAs,
@@ -134,6 +139,7 @@ export function WritePage(): JSX.Element {
     if (text.slice(sel.start, sel.end).trim() !== "") void askSelection("");
     else void askContinue();
   };
+
 
   const historyOpen = (): boolean => panel() === "answers";
   const toggleHistory = (): void => {
@@ -445,23 +451,24 @@ export function WritePage(): JSX.Element {
                   <DetailLevelControl />
                   <AppButton
                     testID="writePolish"
-                    accessibilityLabel="润色"
-                    tooltip={"润色（" + chordLabelMac(chordsResolved().ask) + "）"}
+                    accessibilityLabel={polishRunning() ? "停止润色" : "润色"}
+                    tooltip={polishRunning() ? "停止润色（Esc）" : "润色（" + chordLabelMac(chordsResolved().ask) + "）"}
                     variant="text"
                     height={DESK_AI_BUTTON_HEIGHT}
                     fontSize={FONT_MD}
                     lineHeight={LH_SM}
                     gap={DESK_SHORTCUT_GAP}
                     contentAlign="start"
-                    disabled={aiBusy()}
+                    disabled={aiBusy() && !polishRunning()}
                     onPress={() => {
-                      polish();
+                      if (polishRunning()) stopPolish();
+                      else polish();
                     }}
                   >
                     <View style={{ width: DESK_HEAD_LABEL_W, height: KBD_H, alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-                      <Text style={{ fontSize: FONT_MD, lineHeight: LH_SM, fontWeight: 400, color: INK_PRIMARY }}>{aiBusy() ? "…" : "润色"}</Text>
+                      <Text style={{ fontSize: FONT_MD, lineHeight: LH_SM, fontWeight: 400, color: polishRunning() ? ERROR : INK_PRIMARY }}>{polishRunning() ? "停止" : (aiBusy() ? "…" : "润色")}</Text>
                     </View>
-                    {kbd(chordLabelMac(chordsResolved().ask))}
+                    {polishRunning() ? kbd("Esc") : kbd(chordLabelMac(chordsResolved().ask))}
                   </AppButton>
                   <AppButton
                     testID="writeChatOpen"
@@ -510,6 +517,18 @@ export function WritePage(): JSX.Element {
                 <Text testID="updateRestartError" style={{ fontFamily: UI_FONT, fontSize: 13, lineHeight: 20, color: ERROR }}>{updateRestartError()}</Text>
               </If>
             </ConfirmDialog>
+            <ConfirmDialog
+              testID="saveConflictDialog"
+              confirmTestID="saveConflictKeepMine"
+              cancelTestID="saveConflictLoadDisk"
+              open={saveConflict() !== null}
+              title="保存冲突：磁盘文件已被修改"
+              message="保存时发现磁盘上的这本书已被别处改动。磁盘版本已自动备份到快照，随时可恢复。点「保留我的修改」会用当前屏幕上的内容覆盖保存；点「放弃并载入磁盘稿」会丢弃未保存的本地改动并载入磁盘版本。"
+              confirmLabel="保留我的修改"
+              cancelLabel="放弃并载入磁盘稿"
+              onConfirm={() => { void resolveSaveConflictKeepMine(); }}
+              onCancel={() => { void resolveSaveConflictLoadDisk(); }}
+            />
             <AboutDialog />
             <If when={Boolean(panel() === "export" || saveAs() !== null)}><ExportDialog /></If>
             <View testID="writeMainFrame" style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0, borderWidth: isLightPalette() ? 0 : 1, borderColor: DARK_PANEL_BORDER, borderTopLeftRadius: RADIUS_LG, borderBottomLeftRadius: RADIUS_LG, borderTopRightRadius: historyMotion.mounted() ? RADIUS_LG : 0, borderBottomRightRadius: historyMotion.mounted() ? RADIUS_LG : 0, pointerEvents: "none" }} />

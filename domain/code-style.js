@@ -51,3 +51,27 @@ export function parseCodeTypography(rawSource) {
   }
   return { fontSize: undefined, lineHeight: undefined, body: src, frontmatter: '' };
 }
+
+/**
+ * 显示层纯文本正文拆分：把 node.text 拆为格式参数块 frontmatter 与正文 body。
+ * 与 joinNodeTextBody 严格互逆（body 的前导换行、空行、尾换行均原样保留）。
+ */
+export function splitNodeTextBody(rawSource) {
+  const raw = String(rawSource ?? '')
+  const fm = parseCodeTypography(raw).frontmatter
+  if (fm === '') return { frontmatter: '', body: raw }
+  const idx = raw.indexOf(fm)
+  if (idx < 0) return { frontmatter: '', body: raw }
+  const before = raw.slice(0, idx)
+  let after = raw.slice(idx + fm.length)
+  if (after.startsWith('\n\n')) after = after.slice(2)
+  else if (after.startsWith('\n')) after = after.slice(1)
+  return { frontmatter: fm, body: before + after }
+}
+
+/** 与 splitNodeTextBody 严格互逆：frontmatter 非空时用标准一个空行分隔正文。 */
+export function joinNodeTextBody(frontmatter, body) {
+  const fm = String(frontmatter ?? '')
+  const b = String(body ?? '')
+  return fm !== '' ? fm + '\n\n' + b : b
+}

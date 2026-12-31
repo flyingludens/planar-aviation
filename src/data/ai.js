@@ -83,48 +83,25 @@ export async function modelMaxTokens(ctx, selection, fallback) {
   return fallback
 }
 
-export async function streamText(ctx, { selection, messages, system, maxTokens, signal, log }) {
+export async function streamText(ctx, { selection, messages, system, maxTokens, signal, log, onDelta }) {
   const startedAt = Date.now()
   // Every call that carries a `log` reports its outcome — ok or thrown — with the provider, the
   // model and the duration. This is the ONE door every model call passes through, so the event
   // log cannot miss a path. The UNKNOWN codes the host reports are otherwise undiagnosable: the
   // log is what turns "it failed again" into "it fails on X, after N ms, with code C".
   try {
-    const result = await streamModel(ctx, { selection, messages, system, maxTokens, signal })
+    const result = await streamModel(ctx, { selection, messages, system, maxTokens, signal, onDelta })
     await log?.({ ok: true, provider: selection?.provider, model: selection?.model,
       truncated: result.truncated, ms: Date.now() - startedAt })
     return result
   } catch (error) {
-    const message = String(error?.message ?? error)
-    const fallback = selection?.fallback
-    // A role may be pinned to a provider this host no longer ships (the settings file is a
-    // persisted choice; the adapters are a property of the running app). NO_ADAPTER is that
-    // mismatch. Retry once on the session default rather than making every AI action fail with
-    // a model the writer cannot see or fix from here.
-    if (/NO_ADAPTER/.test(message) && fallback !== undefined && fallback !== null
-      && (fallback.provider !== selection.provider || fallback.model !== selection.model)) {
-      await log?.({ ok: false, provider: selection?.provider, model: selection?.model,
-        error: `${message} · falling back to ${fallback.provider}/${fallback.model}`,
-        ms: Date.now() - startedAt })
-      const retryAt = Date.now()
-      try {
-        const result = await streamModel(ctx, { selection: fallback, messages, system, maxTokens, signal })
-        await log?.({ ok: true, provider: fallback.provider, model: fallback.model,
-          truncated: result.truncated, ms: Date.now() - retryAt })
-        return result
-      } catch (second) {
-        await log?.({ ok: false, provider: fallback.provider, model: fallback.model,
-          error: String(second?.message ?? second), ms: Date.now() - retryAt })
-        throw second
-      }
-    }
     await log?.({ ok: false, provider: selection?.provider, model: selection?.model,
-      error: message, ms: Date.now() - startedAt })
+      error: String(error?.message ?? error), ms: Date.now() - startedAt })
     throw error
   }
 }
 
-async function streamModel(ctx, { selection, messages, system, maxTokens, signal }) {
+async function streamModel(ctx, { selection, messages, system, maxTokens, signal, onDelta }) {
   if (!selection) throw new Error('no model selection is available')
   let text = ''
   let finish
@@ -134,9 +111,12 @@ async function streamModel(ctx, { selection, messages, system, maxTokens, signal
     ...(selection.reasoningEffort === undefined ? {} : { reasoningEffort: selection.reasoningEffort }),
     maxTokens, system, messages,
     ...(signal === undefined ? {} : { signal }),
+    ...(typeof onDelta === 'function' ? { onDelta } : {}),
   })) {
-    if (chunk.type === 'text-delta' && typeof chunk.text === 'string') text += chunk.text
-    else if (chunk.type === 'finish') finish = chunk.reason
+    if (chunk.type === 'text-delta' && typeof chunk.text === 'string') {
+      text += chunk.text
+      onDelta?.(text)
+    } else if (chunk.type === 'finish') finish = chunk.reason
   }
   // A stream that ends without a finish chunk is treated as 'stop' (BlockAssembler's convention).
   // `max-tokens` is NOT a failure: the model produced text and the budget ran out, which is a
@@ -245,7 +225,7 @@ export function extractSearchIntent(text) {
   return match === null ? undefined : match[1].trim()
 }
 
-export async function callChat(ctx, { selection, digest, history, input, context, allowSearch = false, maxTokens = 1200, signal, log, chatSystem }) {
+export async function callChat(ctx, { selection, digest, history, input, context, allowSearch = false, maxTokens = 1200, signal, log, chatSystem, onDelta }) {
   if (!selection) throw new Error('no model selection is available')
   const messages = [
     ...(history ?? [])
@@ -273,7 +253,11 @@ export async function callChat(ctx, { selection, digest, history, input, context
     context === undefined || context === '' ? '' : `Where the writer is working:\n${context}`,
     digest ? `Current story state:\n${digest}` : '',
   ].filter((part) => part !== '').join('\n\n')
-  const first = await streamChat(ctx, { selection, messages, system, maxTokens, signal, log })
+  // 流式预览回调过滤完整/未闭合的代码块，避免联网搜索查询块在正文里一闪而过。
+  const emit = typeof onDelta === 'function'
+    ? (rawText) => onDelta(stripProposal(rawText).replace(/```[\s\S]*$/, '').trimStart())
+    : undefined
+  const first = await streamChat(ctx, { selection, messages, system, maxTokens, signal, log, onDelta: emit })
   if (!allowSearch) return first
   const query = extractSearchIntent(first.text)
   if (query === undefined) return first
@@ -285,7 +269,7 @@ export async function callChat(ctx, { selection, digest, history, input, context
     { role: 'assistant', content: [{ type: 'text', text: first.text }] },
     { role: 'user', content: [{ type: 'text', text: `Search results for "${query}":\n${results}` }] },
   ]
-  return streamChat(ctx, { selection, messages: messages2, system, maxTokens, signal, log })
+  return streamChat(ctx, { selection, messages: messages2, system, maxTokens, signal, log, onDelta: emit })
 }
 
 /**
@@ -295,8 +279,8 @@ export async function callChat(ctx, { selection, digest, history, input, context
  * answer: the panel had no way to say "this was cut", and the writer had no way to know the model
  * had more to say.
  */
-export async function streamChat(ctx, { selection, messages, system, maxTokens, signal, log }) {
-  const { text, truncated } = await streamText(ctx, { selection, messages, system, maxTokens, signal, log })
+export async function streamChat(ctx, { selection, messages, system, maxTokens, signal, log, onDelta }) {
+  const { text, truncated } = await streamText(ctx, { selection, messages, system, maxTokens, signal, log, onDelta })
   return { text, truncated: truncated === true }
 }
 

@@ -1,10 +1,9 @@
-/** 守护两条交互：①气泡按钮在鼠标拖选未松手时不弹出，松手选完后才弹；②编码层折行段落的行号/当前行标记与真实行位置一致。 */
+/** 编码层折行排版行号与当前行对齐测试（选区新增层级气泡已随多层级功能一并移除）。 */
 import { expect, open, test } from "nsh/test";
 import { join } from "path";
 import { randomUUID } from "crypto";
 import { createBook, readBook, writeBook } from "../data/store.js";
 import { ensureDir, removePath } from "../data/io.js";
-
 async function seedAndOpenCodeOrBody(home: string, text: string) {
   const libDir = join(home, ".dsh", "storywriting", "library");
   await ensureDir(libDir);
@@ -17,36 +16,6 @@ async function seedAndOpenCodeOrBody(home: string, text: string) {
   await app.waitFor("id:renderedLayerView");
   return app;
 }
-
-test("气泡按钮等鼠标选完松手后再弹出，拖选按住期间不弹出", async () => {
-  const home = join("/tmp", "bubble-release-" + randomUUID());
-  const longText = "清晨的白塔港起了薄雾，阿蘅沿着潮湿的石板路慢慢往码头走，海风把她的围巾吹得猎猎作响。".repeat(8);
-  const app = await seedAndOpenCodeOrBody(home, longText);
-  try {
-    await app.waitFor("id:renderedLayerView");
-    await app.wait(400);
-    await app.type("id:renderedLayerView", "");
-    // 按下手指并跨步骤保持按住不放（模拟用户选字过程中尚未松手）
-    await app.touch([{ id: 7, actions: [{ type: "down", target: "id:renderedLayerView" }] }]);
-    await app.wait(100);
-    // 按住期间产生非空选区：气泡必须被挂起不弹
-    await app.keyboard.press("mod+a");
-    await app.wait(300);
-    const duringHold = app.shows("id:detailBubbleMenu");
-
-    // 抬起手指（选完松手）后：同一非空选区气泡应立即弹出
-    await app.touch([{ id: 7, actions: [{ type: "up" }] }]);
-    await app.waitFor("id:detailBubbleMenu", { timeout: 3000 });
-    const afterRelease = app.shows("id:detailBubbleMenu");
-
-    expect(duringHold).toBe(false); // 按住未松手时不弹
-    expect(afterRelease).toBe(true); // 松手后才弹（也证明按住期间已存在非空选区）
-  } finally {
-    try { await app.touch([{ id: 7, actions: [{ type: "up" }] }]); } catch {}
-    await removePath(home, { recursive: true, force: true }).catch(() => {});
-  }
-});
-
 test("编码层长段自动折行后行号与真实文字行对齐，点击段落后当前行标记落在该段行上", async () => {
   const home = join("/tmp", "code-align-" + randomUUID());
   const para = (tag: string) => tag + "：窗台上的旧台灯亮着，光圈里浮着细小的尘埃。风从河湾那边吹过来，带着潮气与远处船坞的柴油味，空气冷得像浸过水。" + "街道两旁的梧桐叶落了一地，踩上去沙沙作响，远处的霓虹灯在雾气里晕开成一团模糊的光斑。";

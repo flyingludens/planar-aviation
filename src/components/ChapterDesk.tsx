@@ -6,7 +6,7 @@
 import type { JSX } from "nsh";
 import { Scrollbar } from "nsh/base";
 import { workspaceScrollNode } from "./workspace-scroll";
-import { Animated, AnimatedValue, Easing, Image, Text, View, cleanup, effect, keymap, signal, untracked } from "nsh";
+import { Animated, AnimatedValue, Easing, Image, Scroll, Text, View, cleanup, effect, keymap, signal, untracked } from "nsh";
 import { GradientRingImage } from "./GradientRingImage";
 import { DARK_PANEL_BORDER } from "./ui-tokens";
 
@@ -30,6 +30,11 @@ import {
   runReview,
   askSelection,
   askContinue,
+  polishRunning,
+  manualSave,
+  proposalStreamText,
+  stopPolish,
+  stopPolishIfRunning,
   editorSelection,
   clearEditorSelection,
   scan,
@@ -43,14 +48,12 @@ import {
   picker,
   saveError,
   saveAs,
-  saveNow,
   closeFind,
   findOpen,
   openFind,
   clearTransientError,
   activeDetailDepth,
   isCodeLayerOpen,
-  resetDetailView,
 } from "../store";
 import { glyphUri } from "./chrome-glyphs";
 import { editorRef } from "./editor-ref";
@@ -138,7 +141,8 @@ type DockNoticeSource = "notice" | "saveError" | "lastError" | "aiError" | "scan
 
 /** 原版 core.js:1194-1211 来源收拢到发丝线思考位一处；报错优先于「已保存」等 4 秒轻提示，避免新错误被旧轻提示挡住。 */
 function dockBannerInfo(): { text: string; tone: "info" | "error" | "warn"; source: DockNoticeSource } {
-  const n = notice();
+  const rawN = notice();
+  const n = (rawN.surface ?? "main") === "main" ? rawN : { text: "", tone: "info" as const };
   if (n.text !== "" && n.tone === "error") return { text: n.text, tone: "error", source: "notice" };
   const errors: Array<{ text: string; tone: "info" | "error" | "warn"; source: DockNoticeSource }> = [
     { text: saveError(), tone: "error", source: "saveError" },
@@ -197,8 +201,7 @@ export function ChapterDesk(): JSX.Element {
     untracked(() => {
       if (id !== lastChapterId) {
         lastChapterId = id;
-        clearEditorSelection();
-        resetDetailView();
+        clearEditorSelection(); // 切标题只清理旧选区，保持当前选中的描写层级不跳回第 1 层
       }
     });
   });
@@ -271,7 +274,7 @@ export function ChapterDesk(): JSX.Element {
   const onPanel = (): boolean => panel() !== "none" || picker() !== null || saveAs() !== null;
   keymap.bind("mod+s", () => {
     if (!editorFocused() || onPanel()) return;
-    void saveNow();
+    void manualSave();
   }, { when: "always", overFocused: true });
   const focusEditor = (): void => {
     editorFocused.set(true);
@@ -295,7 +298,7 @@ export function ChapterDesk(): JSX.Element {
     return bindChapterShortcuts(ch, {
       review: () => { if (!onPanel()) void runReview().catch(() => {}); },
       critique: () => { if (!onPanel()) void runCritique("").catch(() => {}); },
-      ask: () => { if (!finding() && !onPanel()) polish(); },
+      ask: () => { if (!finding() && !onPanel()) { if (polishRunning()) stopPolish(); else polish(); } },
       chat: () => { if (!finding() && !onPanel()) toggleChatComposer(); },
     });
   });
@@ -304,6 +307,7 @@ export function ChapterDesk(): JSX.Element {
     else if (textOf() !== "") openFind();
   }, { when: "always", overFocused: true });
   keymap.bind("escape", () => {
+    if (stopPolishIfRunning()) return;
     if (finding()) {
       closeFindAndFocus();
       return;
@@ -373,6 +377,31 @@ export function ChapterDesk(): JSX.Element {
 
   const dockSlot = (): JSX.Element => (
     <View testID="dockSlot" style={{ flexShrink: 0, width: "100%", flexDirection: "column", minWidth: 0, paddingTop: DOCK_SLOT_PT }}>
+      <If when={working() && proposalStreamText() !== ""}>
+        <View
+          testID="aiStreamPreview"
+          style={{
+            width: "100%",
+            maxHeight: 320,
+            flexDirection: "column",
+            borderRadius: DOCK_RADIUS,
+            borderWidth: 1,
+            borderColor: isLightPalette() ? BORDER_EDGE : DARK_PANEL_BORDER,
+            backgroundColor: isLightPalette() ? DOCK_BG : "#000000",
+            marginBottom: DOCK_MARGIN_BOTTOM,
+            paddingTop: DOCK_PAD_TOP,
+            paddingBottom: DOCK_PAD_BOTTOM,
+            paddingHorizontal: DOCK_PAD_X,
+            boxShadow: SHADOW_DOCK,
+          }}
+        >
+          <Scroll style={{ width: "100%" }}>
+            <Text testID="aiStreamPreviewText" style={{ fontFamily: UI_FONT, fontSize: typography().fontSize, lineHeight: typography().fontSize * typography().lineHeight, color: INK_PRIMARY }}>
+              {proposalStreamText()}
+            </Text>
+          </Scroll>
+        </View>
+      </If>
       <View
         testID="aiDock"
         class={showBox() ? "flex flex-col w-full" : "hidden"}

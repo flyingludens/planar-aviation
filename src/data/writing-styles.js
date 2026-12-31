@@ -1,5 +1,5 @@
 /**
- * Writing styles (流派): named style prompts shared by a library.
+ * Writing styles (风格): named style prompts shared by a library.
  */
 import { randomUUID } from 'crypto'
 import { serializeByKey } from './io.js'
@@ -32,12 +32,12 @@ export async function listWritingStyles({ bookFolder }) {
 
 export async function saveWritingStyle({ bookFolder, id, name, prompt, source } = {}) {
   const library = await currentLibrary()
-  const named = limited(name, '流派名称', NAME_LIMIT)
+  const named = limited(name, '风格名称', NAME_LIMIT)
   const described = limited(prompt, '风格描述', PROMPT_LIMIT)
   const sampled = limited(source, '样本文本', SOURCE_LIMIT)
-  if (named === '') throw failError('流派需要一个名称。')
-  if (described === '') throw failError('流派需要一段风格描述。')
-  if (id !== undefined && id !== null && typeof id !== 'string') throw failError('流派的 id 不合法。')
+  if (named === '') throw failError('风格需要一个名称。')
+  if (described === '') throw failError('风格需要一段风格描述。')
+  if (id !== undefined && id !== null && typeof id !== 'string') throw failError('风格的 id 不合法。')
   const wantedId = typeof id === 'string' ? id : ''
   return serializeByKey(library, async () => {
     const current = await readWritingStyles(library, bookFolder)
@@ -45,7 +45,7 @@ export async function saveWritingStyle({ bookFolder, id, name, prompt, source } 
     const existing = wantedId !== ''
       ? current.writingStyles.find((row) => row.id === wantedId)
       : undefined
-    if (wantedId !== '' && existing === undefined) throw failError('这个流派已经不在了，请重新打开面板。')
+    if (wantedId !== '' && existing === undefined) throw failError('这个风格已经不在了，请重新打开面板。')
     const writingStyle = existing === undefined
       ? { id: randomUUID(), name: named, prompt: described, source: sampled, at }
       : { ...existing, name: named, prompt: described, source: sampled, at }
@@ -60,10 +60,10 @@ export async function saveWritingStyle({ bookFolder, id, name, prompt, source } 
 
 export async function setActiveWritingStyle({ bookFolder, id }) {
   const library = await currentLibrary()
-  if (typeof id !== 'string') throw failError('缺少要激活的流派。')
+  if (typeof id !== 'string') throw failError('缺少要激活的风格。')
   return serializeByKey(library, async () => {
     const current = await readWritingStyles(library, bookFolder)
-    if (id !== '' && !current.writingStyles.some((row) => row.id === id)) throw failError('流派不存在。')
+    if (id !== '' && !current.writingStyles.some((row) => row.id === id)) throw failError('风格不存在。')
     const written = await writeWritingStyles(library, bookFolder, { ...current, activeId: id })
     return { ...written }
   })
@@ -71,10 +71,10 @@ export async function setActiveWritingStyle({ bookFolder, id }) {
 
 export async function deleteWritingStyle({ bookFolder, id }) {
   const library = await currentLibrary()
-  if (typeof id !== 'string' || id === '') throw failError('缺少要删除的流派。')
+  if (typeof id !== 'string' || id === '') throw failError('缺少要删除的风格。')
   return serializeByKey(library, async () => {
     const current = await readWritingStyles(library, bookFolder)
-    if (!current.writingStyles.some((row) => row.id === id)) throw failError('这个流派已经不在了。')
+    if (!current.writingStyles.some((row) => row.id === id)) throw failError('这个风格已经不在了。')
     const writingStyles = current.writingStyles.filter((row) => row.id !== id)
     const activeId = current.activeId === id ? '' : current.activeId
     const written = await writeWritingStyles(library, bookFolder, { ...current, writingStyles, activeId })

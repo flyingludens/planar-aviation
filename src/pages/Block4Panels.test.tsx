@@ -252,7 +252,8 @@ test("上下文：删除条目仅非 SYSTEM、非 __applied__、非当前发送�
     const ctxRaw = await readJsonIfExists(seeded.contextFile);
     expect(ctxRaw?.overrides?.chat).toBeUndefined();
 
-    // 段落副本的删除条目：单击一次立刻删除，无二次确认弹窗，无 Confirm/Cancel 子按钮。
+    // 需求更新（所有删除均需二次确认）：段落副本删除先弹确认框，取消保留，确认后才删除。
+    // 流程下方先验证取消保留再确认删除。
     await app.press("id:contextPartTab-bookMeta");
     await app.waitFor("id:contextNewCopy");
     await app.press("id:contextNewCopy");
@@ -267,8 +268,15 @@ test("上下文：删除条目仅非 SYSTEM、非 __applied__、非当前发送�
     const withVersion = await readJsonIfExists(seeded.contextFile);
     const versionId = String(withVersion.versions.chat.bookMeta[0].id);
     await app.waitFor(`id:contextDeleteVersion-${versionId}`);
-    expect(app.shows(`id:contextDeleteVersionConfirm-${versionId}`)).toBe(false);
+    expect(app.shows("id:contextDeleteVersionConfirm")).toBe(false);
     await app.press(`id:contextDeleteVersion-${versionId}`);
+    await app.waitFor("id:contextDeleteVersionConfirm");
+    await app.press("id:contextDeleteVersionCancel");
+    await app.waitUntil(() => !app.shows("id:contextDeleteVersionConfirm"));
+    expect((await readJsonIfExists(seeded.contextFile))?.versions?.chat?.bookMeta ?? []).toHaveLength(1);
+    await app.press(`id:contextDeleteVersion-${versionId}`);
+    await app.waitFor("id:contextDeleteVersionConfirm");
+    await app.press("id:contextDeleteVersionConfirm");
     await app.waitUntil(() => !app.shows(`id:contextDeleteVersion-${versionId}`));
     const afterDelete = await readJsonIfExists(seeded.contextFile);
     expect(afterDelete?.versions?.chat?.bookMeta ?? []).toHaveLength(0);
@@ -537,8 +545,11 @@ test("调查板「提案」书签：读磁盘提案列表，单击「拒绝」�
     const diskAfterReject = await readJsonIfExists(join(seeded.proposalsDir, "p2.json"));
     expect(diskAfterReject.status).toBe("rejected");
 
-    // 已拒绝状态点「删除」一次直接删文件（无二次确认）。
+    // 需求更新（所有删除均需二次确认）：点「删除」先弹确认框，确认后才删文件；「拒绝」只是改状态不删文件保持单击。
     await app.press("id:proposal-delete-p2");
+    await app.waitFor("id:proposalDeleteConfirm");
+    expect(await pathExists(join(seeded.proposalsDir, "p2.json"))).toBe(true);
+    await app.press("id:proposalDeleteConfirm");
     await waitForDisk("p2 文件已删除", async () => !(await pathExists(join(seeded.proposalsDir, "p2.json"))));
     await app.waitUntil(() => !app.shows("id:proposal-p2"));
     expect(await pathExists(join(seeded.proposalsDir, "p2.json"))).toBe(false);
@@ -646,7 +657,8 @@ test("调查板「流派」书签：空名/空描述报错不写盘，生成空�
     await app.waitFor("id:boardDialog");
     await app.press("id:boardTab-writingStyle");
     await app.waitFor("id:writing-style-new");
-    expect(app.texts()).toContain("流派");
+    expect(app.texts()).toContain("风格");
+    expect(app.texts()).not.toContain("流派");
 
     // 打开新建弹窗：空名空 prompt 点保存报错，不写盘不关窗。
     await app.press("id:writing-style-new");

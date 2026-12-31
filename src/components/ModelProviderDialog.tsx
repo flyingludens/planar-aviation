@@ -11,6 +11,8 @@ import type { JSX } from "nsh";
 import { Scroll, Text, View, effect, signal, untracked } from "nsh";
 import { FdButton } from "fang-material-style-nsh";
 import { AppInput } from "./app-input";
+import { TitlelessWindow } from "./TitlelessWindow";
+import { ActionButton } from "./ui-buttons";
 import { CompactSegmented } from "./CompactSegmented";
 import {
   DIALOG_INLINE_ACTIONS_H,
@@ -73,6 +75,28 @@ function toModelItems(rows: unknown): ModelItem[] {
     out.push({ id, ...(name !== undefined && name !== "" ? { name } : {}), ...(enabled !== undefined ? { enabled } : {}) });
   }
   return out;
+}
+
+/** 添加/编辑提供商独立弹窗：独立原生窗口（TitlelessWindow），挂在设置窗口上层，不替换设置里的提供商表格。 */
+export function ModelProviderDialog(props: { provider: EditableProvider | null; onClose: () => void }): JSX.Element {
+  return (
+    <TitlelessWindow
+      id="dialog-model-provider"
+      testID="modelProviderDialog"
+      parentId="settings"
+      title={props.provider === null ? "添加提供商" : "编辑提供商"}
+      width={520}
+      minWidth={520}
+      height={580}
+      minHeight={420}
+      scroll={true}
+      onClose={props.onClose}
+    >
+      <View style={{ width: "100%", flexDirection: "column", minWidth: 0 }}>
+        <ModelProviderPage provider={props.provider} onClose={props.onClose} />
+      </View>
+    </TitlelessWindow>
+  );
 }
 
 export function ModelProviderPage(props: { provider: EditableProvider | null; onClose: () => void }): JSX.Element {
@@ -330,30 +354,30 @@ export function ModelProviderPage(props: { provider: EditableProvider | null; on
             gap: SPACE_3,
           }}
         >
-          <FdButton
+          <ActionButton
             testID="providerTest"
             variant="text"
             disabled={testing() || saving()}
             onPress={runTest}
           >
             {testing() ? "测试中…" : "测试连通性"}
-          </FdButton>
-          <FdButton
+          </ActionButton>
+          <ActionButton
             testID="providerCancel"
             variant="text"
             disabled={saving()}
             onPress={close}
           >
             取消
-          </FdButton>
-          <FdButton
+          </ActionButton>
+          <ActionButton
             testID="providerSave"
             variant="filled"
             disabled={saving() || modelsLoading()}
             onPress={runSave}
           >
             {saving() ? "…" : "保存"}
-          </FdButton>
+          </ActionButton>
         </View>
       </View>
   );

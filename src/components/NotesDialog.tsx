@@ -8,8 +8,10 @@ import { Scroll, Text, View, cleanup, effect, reduceMotion, signal, untracked } 
 import { FdButton } from "fang-material-style-nsh";
 import { AppInput } from "./app-input";
 import { TitlelessWindow } from "./TitlelessWindow";
+import { ConfirmDialog } from "./ConfirmDialog";
+import { ActionButton } from "./ui-buttons";
 import { book, closePanelIf, noteDraftText, setNoteDraftText, updateNotes, panel } from "../store";
-import { FILL_SELECTED, FONT_MD, FONT_SM, INK_PRIMARY, INK_TERTIARY, LH_MD, LH_SM, SPACE_3, UI_FONT } from "./ui-tokens";
+import { FILL_HOVER, FILL_SELECTED, FONT_MD, FONT_SM, INK_PRIMARY, INK_TERTIARY, LH_MD, LH_SM, SPACE_3, STATE_TRANSITION, UI_FONT, cardHoverShadow, cardRestShadow } from "./ui-tokens";
 
 export const NOTE_ROW_H = 52;
 export const NOTE_MAX_VISIBLE_ROWS = 4;
@@ -144,9 +146,9 @@ function NoteCardItem(props: NoteCardItemProps): JSX.Element {
       onMouseLeave={() => props.onHoverChange(false)}
       style={{
         borderRadius: 10,
-        backgroundColor: props.isOpen() ? FILL_SELECTED : "transparent",
-        transitionProperty: "colors",
-        transitionDuration: NOTE_EXPAND_MS,
+        backgroundColor: props.isOpen() ? FILL_SELECTED : (props.hovered() ? FILL_HOVER : "transparent"),
+        boxShadow: props.hovered() ? cardHoverShadow() : cardRestShadow(),
+        ...STATE_TRANSITION,
         flexDirection: "column",
         flexShrink: 0,
         width: "100%",
@@ -230,8 +232,8 @@ function NoteCardItem(props: NoteCardItemProps): JSX.Element {
                 <FdButton variant="text" compact testID={"noteDelete-" + props.id} onPress={() => props.onRemove()}>删除</FdButton>
               </If>
               <If when={props.isEditing()}>
-                <FdButton variant="text" compact testID={"noteEditCancel-" + props.id} onPress={() => props.onCancelEdit()}>取消</FdButton>
-                <FdButton variant="filled" compact testID={"noteEditDone-" + props.id} disabled={props.editDraft().trim() === ""} onPress={() => props.onCommitEdit()}>完成</FdButton>
+                <ActionButton variant="text" testID={"noteEditCancel-" + props.id} onPress={() => props.onCancelEdit()}>取消</ActionButton>
+                <ActionButton variant="filled" testID={"noteEditDone-" + props.id} disabled={props.editDraft().trim() === ""} onPress={() => props.onCommitEdit()}>完成</ActionButton>
               </If>
             </View>
           </View>
@@ -307,6 +309,8 @@ export function NotesDialog(): JSX.Element {
     editingId.set("");
   };
 
+  const doomedNoteId = signal<string | null>(null);
+
   const removeNote = (id: string): void => {
     updateNotes((book()?.notes ?? []).filter((n: any) => String(n.id) !== id));
     if (expandedId() === id) expandedId.set("");
@@ -314,6 +318,7 @@ export function NotesDialog(): JSX.Element {
   };
 
   return (
+    <>
     <TitlelessWindow
       id="dialog-notes"
       open={panel() === "notes"}
@@ -372,7 +377,7 @@ export function NotesDialog(): JSX.Element {
                         onChangeEditDraft={(v) => editDraft.set(v)}
                         onCommitEdit={() => commitEdit(String(item().id))}
                         onCancelEdit={() => editingId.set("")}
-                        onRemove={() => removeNote(String(item().id))}
+                        onRemove={() => doomedNoteId.set(String(item().id))}
                       />
                     )}
                   </Each>
@@ -381,11 +386,30 @@ export function NotesDialog(): JSX.Element {
             </If>
           </View>
           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", height: FOOTER_H, flexShrink: 0, gap: SPACE_3 }}>
-            <FdButton testID="notesCancel" variant="text" onPress={close}>取消</FdButton>
-            <FdButton testID="notesSave" variant="filled" disabled={!canSave()} onPress={save}>保存</FdButton>
+            <ActionButton testID="notesCancel" variant="text" onPress={close}>取消</ActionButton>
+            <ActionButton testID="notesSave" variant="filled" disabled={!canSave()} onPress={save}>保存</ActionButton>
           </View>
         </View>
       </View>
     </TitlelessWindow>
+    {doomedNoteId() !== null ? (
+      <ConfirmDialog
+        open={true}
+        testID="noteDeleteDialog"
+        confirmTestID="noteDeleteConfirm"
+        cancelTestID="noteDeleteCancel"
+        title="删除这条随笔？"
+        message="这条随笔会被删除，删除后无法恢复。"
+        confirmLabel="删除"
+        cancelLabel="取消"
+        onCancel={() => doomedNoteId.set(null)}
+        onConfirm={() => {
+          const targetId = doomedNoteId();
+          doomedNoteId.set(null);
+          if (targetId !== null) removeNote(targetId);
+        }}
+      />
+    ) : null}
+    </>
   );
 }

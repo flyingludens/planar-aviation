@@ -36,7 +36,8 @@ test('领域函数直调：书库读写冲突、导出校验、两档删书与�
     expect(saved.token !== loaded.token).toBe(true)
     const reloaded = await loadBook({ bookFolder: createdA.folder })
     expect(reloaded.book.title).toBe('改名后的书')
-    expect(await readTextFile(join(createdA.absolutePath, 'manuscript.md'))).toContain('改名后的书')
+    expect(await readTextFile(join(createdA.absolutePath, 'book.json'))).toContain('改名后的书')
+    expect(await readTextFile(join(createdA.absolutePath, 'manuscript.md'))).toBe(undefined)
 
     let staleCaught: any = null
     try {

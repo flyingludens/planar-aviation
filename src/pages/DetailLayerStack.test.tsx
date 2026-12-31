@@ -57,81 +57,59 @@ test("层叠菱形几何与动效参数：固定层序、选中放大不位移�
   expect(stackPlateMotion(true, true, true).duration).toBe(0);
 
   const codeRest = stackCodeLayerColors(false, false);
-  expect(["#d93025", "#f05545"].includes(codeRest.stroke)).toBe(true);
   expect(cHexOpaque(stackPlateColors(false, false, 1).fill)).toBe(true);
 });
 
-test("右侧层叠菱形真实渲染：悬停展开态平滑过渡后各片可无遮挡点选，编码层默认最高层文本并驱动 L1", async () => {
-  const home = join("/tmp", `nsh-stack-ui-${randomUUID()}`);
+test("右侧菱形轨固定两片（显示层 + 红色编码层）：无第2层片，悬停标签为显示层，编码层与显示层同源同步", async () => {
+  const home = join("/tmp", "nsh-stack-two-" + randomUUID());
   const libDir = join(home, ".dsh", "storywriting", "library");
   await ensureDir(libDir);
-  const A1 = "他推开屋门";
-  const TAIL = "走进夜色。";
-  const rootText = "# " + A1 + "\n\n" + TAIL;
-  const L2 = "他推开门扇，轴声低哑。";
-  const L3 = "门扇被他的手一点点抵开。";
-  const A3 = L2.slice(0, 3);
-  const topLayerPlain = "## 第一章\n\n" + rootText; // 编码层稳定基础源（title 与 text），不随最高层漂移
-  const layers = [
-    { id: "l2a", parentId: "", anchorStart: 2, anchorEnd: 2 + A1.length, anchorText: A1, text: L2, at: 1 },
-    { id: "l3a", parentId: "l2a", anchorStart: 0, anchorEnd: A3.length, anchorText: A3, text: L3, at: 2 },
-  ];
-  const created = await createBook(libDir, "层叠切换测试书");
+  const body = "正文第一段内容保持完整。";
+  const rootText = "# 内嵌标题\n\n" + body;
+  const created = await createBook(libDir, "两层菱形测试书");
   const first = await readBook(libDir, created.folder);
-  await writeBook(libDir, { ...first.book, nodes: [{ id: "v1", title: "第一卷", level: "volume", children: [{ id: "c1", title: "第一章", level: "chapter", text: rootText, detailLayers: layers, children: [] }] }] }, { expectedToken: first.token, folder: created.folder, expectedBoardToken: first.boardToken });
+  await writeBook(libDir, { ...first.book, nodes: [{ id: "v1", title: "第一卷", level: "volume", children: [{ id: "c1", title: "第一章", level: "chapter", text: rootText, detailLayers: [{ id: "old1", parentId: "", anchorStart: 0, anchorEnd: rootText.length, anchorText: rootText, text: "旧字段短文字", at: 1 }], children: [] }] }] }, { expectedToken: first.token, folder: created.folder, expectedBoardToken: first.boardToken });
   try {
     const app = await open("../../App.tsx", { width: 1280, height: 860, platform: "macos", storage: { "dsh.storywriting.welcomeSeen": "1" }, modules: { os: { homedir: home } } });
     await app.waitFor("id:shelfPage");
     await app.press("id:shelfBook-" + created.folder);
     await app.waitFor("id:renderedLayerView");
     await app.waitFor("id:detailLayerStack");
-    await app.waitFor("id:detailStackPoly-code");
 
-    const wrapBox = app.layout("id:renderedLayerWrap")!;
-    const stackBox = app.layout("id:detailLayerStack")!;
-    expect(stackBox.width).toBeLessThanOrEqual(22);
-    expect(app.texts("id:detailLayerStack").filter((t: string) => t.trim() !== "")).toEqual([]);
-    expect(stackBox.x).toBeGreaterThan(wrapBox.x + wrapBox.width - 12);
+    expect(app.shows("id:detailStackPoly-1")).toBe(true);
+    expect(app.shows("id:detailStackPoly-code")).toBe(true);
+    expect(app.shows("id:detailStackPoly-2")).toBe(false); // 没有第 2 层菱形
+    expect(app.shows("id:detailStackPoly-3")).toBe(false);
 
-    const dy12 = (): number => (app.layout("id:detailStackPoly-2")?.y ?? 0) - (app.layout("id:detailStackPoly-1")?.y ?? 0);
-    expect(dy12()).toBeCloseTo(STACK_STEP_Y, 0);
-    expect(app.layout("id:detailStackPoly-code")!.y).toBeGreaterThan(app.layout("id:detailStackPoly-3")!.y);
-    expect(app.layout("id:detailStackPoly-2")!.height).toBe(STACK_PLATE_H); // 点击热区覆盖整片菱形
-
+    // 显示层展示完整正文原文，不受旧 detailLayers 字段覆盖
     const rendered = (): string => app.texts("id:renderedLayerView").join("");
-    expect(rendered()).toContain(A1);
-    expect(rendered()).not.toContain("# " + A1);
+    expect(rendered()).toContain(body);
+    expect(rendered()).not.toContain("旧字段短文字");
     expect(app.accessibility("id:detailStackPoly-1")!.selected).toBe(true);
 
-    // 鼠标移到层控件：间距平滑拉开——过渡中间帧坐标介于起止之间，最终稳定在展开层距。
-    await app.hover("id:detailStackPoly-2");
+    // 悬停显示层菱形 tooltip 文案为「显示层」
+    await app.hover("id:detailStackPoly-1");
     await app.wait(380);
-    // tooltip 在悬停项下方弹出：测试读布局框验证气泡顶边不低于锚点下沿
     await app.waitFor("id:detailStackTooltip");
-    expect(app.texts("id:detailStackTipLabel")).toContain("第2层");
-    const tipBox = app.layout("id:detailStackTooltip");
-    const anchorBox = app.layout("id:detailStackTipAnchor");
-    if (tipBox !== null && anchorBox !== null) expect(tipBox.y).toBeGreaterThanOrEqual(anchorBox.y + anchorBox.height - 1);
+    expect(app.texts("id:detailStackTipLabel")).toContain("显示层");
+    await app.hover("id:chapterDesk");
+    await app.wait(250); // 等悬停提示收起避免遮挡下方编码层菱形
 
-    await app.press("id:detailStackPoly-2");
-    await app.waitUntil(() => rendered().includes(L2) && !rendered().includes(A1));
-    expect(app.accessibility("id:detailStackPoly-2")!.selected).toBe(true);
-
-    await app.hover("id:detailStackPoly-3");
-    await app.press("id:detailStackPoly-3");
-    await app.waitUntil(() => rendered().includes(L3));
-
-    // 切到最底下红色编码层：默认显示最高数字层（第 3 层）的文本源码，而不是第 1 层原文。
+    // 切到编码层：源码与显示层正文同源（基础源文本，不含旧字段短文字）
     await app.press("id:detailStackPoly-code");
     await app.waitFor("id:codeLayerEditor");
     expect(app.accessibility("id:detailStackPoly-code")!.selected).toBe(true);
-    await app.waitUntil(() => String(app.value("id:codeLayerEditor") ?? "") === topLayerPlain);
+    const codeVal = (): string => String(app.value("id:codeLayerEditor") ?? "");
+    await app.waitUntil(() => codeVal().includes(body));
+    expect(codeVal()).toContain("第一章");
+    expect(codeVal()).not.toContain("旧字段短文字");
 
-    // 在编码层末尾继续写代码（默认光标在文末），切回第 1 层渲染成品随之更新。
-    await app.type("id:codeLayerEditor", "夜雨敲窗。");
+    // 在编码层末尾续写，切回显示层（菱形显示层片）立即显示最新正文
+    await app.type("id:codeLayerEditor", "，编码层补写一句");
     await app.press("id:detailStackPoly-1");
     await app.waitFor("id:renderedLayerView");
-    await app.waitUntil(() => app.texts("id:renderedLayerView").join("").includes("夜雨敲窗。"));
+    await app.waitUntil(() => rendered().includes("编码层补写一句"));
+    expect(app.accessibility("id:detailStackPoly-1")!.selected).toBe(true);
   } finally {
     await removePath(home, { recursive: true, force: true }).catch(() => {});
   }

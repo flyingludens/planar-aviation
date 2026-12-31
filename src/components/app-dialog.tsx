@@ -269,7 +269,8 @@ export function AppDialog(props: AppDialogProps): JSX.Element {
                   accessibilityLabel={a().label}
                   variant={a().variant ?? "text"}
                   height={28}
-                  paddingHorizontal={a().variant === "filled" || a().variant === "danger" ? 12 : 8}
+                  paddingHorizontal={12}
+                  style={{ minWidth: 56 }}
                   fontSize={13}
                   lineHeight={18}
                   fontWeight={400}

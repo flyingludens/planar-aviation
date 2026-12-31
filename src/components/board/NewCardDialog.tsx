@@ -2,11 +2,11 @@
  * 新建卡牌按钮与无标题弹窗：按钮提交新建请求，调查板根部常驻宿主承载弹窗。
  */
 import type { JSX } from "nsh";
-import { Text, View, effect, signal, untracked } from "nsh";
-import { FdButton, FdFormField, FdSelect } from "fang-material-style-nsh";
+import { View, effect, signal, untracked } from "nsh";
+import { FdButton, FdSelect } from "fang-material-style-nsh";
 import { AppInput } from "../app-input";
-import { TitlelessWindow } from "../TitlelessWindow";
-import { FONT_SM, INK_PRIMARY, LH_SM, UI_FONT } from "../ui-tokens";
+import { CompactFormDialog } from "../CompactFormDialog";
+import { DialogBodyText, DialogField } from "../dialog-typography";
 import { ENTITY_KINDS } from "../../../domain/schema.js";
 import { KIND_LABELS } from "./board-shared";
 import { createBoardEntity } from "../../store";
@@ -25,6 +25,7 @@ export function NewCardButton(props: { defaultKind?: string; onCreated?: (entity
       testID="mosaic-new"
       accessibilityLabel="新建"
       variant="filled"
+      compact
       onPress={() => newCardRequest.set({ defaultKind: props.defaultKind, onCreated: props.onCreated })}
     >
       新建
@@ -87,36 +88,42 @@ export function NewCardDialog(props: { defaultKind?: string; open?: boolean; onC
   };
 
   return (
-    <TitlelessWindow
+    <CompactFormDialog
       id="dialog-new-card"
       open={props.open ?? true}
       testID="mosaicNewDialog"
       title="新建卡牌"
       width={480}
-      height={480}
-      onClose={props.onClose}
+      initialHeight={540}
+      cancelTestID="mosaicNewCancel"
+      confirmTestID="mosaic-new-submit"
+      confirmLabel="创建"
+      confirmAccessibilityLabel="创建"
+      onCancel={props.onClose}
+      onConfirm={submit}
     >
-      <View style={{ flexDirection: "column", gap: 12, minWidth: 0 }}>
-        <FdSelect
-          testID="mosaic-new-kind"
-          label="类型"
-          variant="filled"
-          value={kind()}
-          onChange={({ value }) => {
-            if (value !== null && value !== "") kind.set(value);
-          }}
-          options={kindOptions}
-        />
-        <FdFormField label="名称">
+      <>
+        <DialogField label="类型">
+          <FdSelect
+            testID="mosaic-new-kind"
+            variant="filled"
+            value={kind()}
+            onChange={({ value }) => {
+              if (value !== null && value !== "") kind.set(value);
+            }}
+            options={kindOptions}
+          />
+        </DialogField>
+        <DialogField label="名称">
           <AppInput
             testID="mosaicNewName"
             value={name()}
             onChange={({ value }) => name.set(value)}
             accessibilityLabel="名称"
           />
-        </FdFormField>
+        </DialogField>
         <If when={kind() === "character"}>
-          <FdFormField label="身份">
+          <DialogField label="身份">
             <AppInput
               testID="mosaicNewRole"
               placeholder="例如：主角 · 修表匠"
@@ -124,17 +131,17 @@ export function NewCardDialog(props: { defaultKind?: string; open?: boolean; onC
               onChange={({ value }) => role.set(value)}
               accessibilityLabel="身份"
             />
-          </FdFormField>
+          </DialogField>
         </If>
-        <FdFormField label="简介">
+        <DialogField label="简介">
           <AppInput
             testID="mosaicNewSummary"
             value={summary()}
             onChange={({ value }) => summary.set(value)}
             accessibilityLabel="简介"
           />
-        </FdFormField>
-        <FdFormField label="描述">
+        </DialogField>
+        <DialogField label="描述">
           <AppInput
             testID="mosaicNewDescription"
             multiline
@@ -142,17 +149,13 @@ export function NewCardDialog(props: { defaultKind?: string; open?: boolean; onC
             onChange={({ value }) => description.set(value)}
             accessibilityLabel="描述"
           />
-        </FdFormField>
-        <If when={error() !== ""}>
+        </DialogField>
+        {error() !== "" ? (
           <View testID="mosaicNewError">
-            <Text style={{ fontFamily: UI_FONT, fontSize: FONT_SM, lineHeight: LH_SM, color: INK_PRIMARY }}>{error()}</Text>
+            <DialogBodyText>{error()}</DialogBodyText>
           </View>
-        </If>
-        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 8 }}>
-          <FdButton testID="mosaicNewCancel" variant="text" onPress={props.onClose}>取消</FdButton>
-          <FdButton testID="mosaic-new-submit" variant="filled" onPress={submit}>创建</FdButton>
-        </View>
-      </View>
-    </TitlelessWindow>
+        ) : null}
+      </>
+    </CompactFormDialog>
   );
 }

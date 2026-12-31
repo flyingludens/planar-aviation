@@ -113,9 +113,18 @@ test("随笔卡展开与收起均有高度过渡、展开大区、按钮区在�
     await app.hover("id:notesCancel");
     await app.waitUntil(() => app.count(`id:noteEdit-${firstId}`) === 0);
 
-    // 悬停删除直接移除该条。
+    // 需求更新（所有删除均需二次确认）：悬停点删除先弹确认框，取消不删，确认后才移除该条。
     await app.hover(`id:noteItem-${firstId}`);
     await app.press(`id:noteDelete-${firstId}`);
+    await app.waitFor("id:noteDeleteConfirm");
+    expect(app.count(`id:noteItem-${firstId}`)).toBe(1);
+    await app.press("id:noteDeleteCancel");
+    await app.waitUntil(() => !app.shows("id:noteDeleteConfirm"));
+    expect(app.count(`id:noteItem-${firstId}`)).toBe(1);
+    await app.hover(`id:noteItem-${firstId}`);
+    await app.press(`id:noteDelete-${firstId}`);
+    await app.waitFor("id:noteDeleteConfirm");
+    await app.press("id:noteDeleteConfirm");
     await app.waitUntil(() => app.count(`id:noteItem-${firstId}`) === 0);
   } finally {
     await removePath(home, { recursive: true, force: true });

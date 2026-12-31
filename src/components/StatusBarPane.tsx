@@ -5,17 +5,19 @@
  */
 import type { JSX } from "nsh";
 import { Text, View, cleanup, effect, signal } from "nsh";
-import { FdButton } from "fang-material-style-nsh";
+import { Popover } from "nsh/base";
+import { ActionButton } from "./ui-buttons";
 import {
   book,
   workspaceNode, workspaceCharCount,
+  closeModelCard,
   modelCardOpen,
   roleModels,
   saveError,
   savedAt,
   toggleModelCard,
 } from "../store";
-import { ROLE_LABELS, clockTime, modelButtonText, statusModelRows } from "./editor-constants";
+import { ROLE_LABELS, clockTimeSeconds, modelButtonText, statusModelRows } from "./editor-constants";
 import {
   BG_PAGE,
   BORDER_EDGE,
@@ -40,7 +42,6 @@ import {
   STATUS_MODEL_PAD_X,
   STATUS_NAME_MR,
   STATUS_NAME_MAX_W,
-  STATUS_POP_BOTTOM,
   STATUS_POP_GAP,
   STATUS_POP_MAX_W,
   STATUS_POP_MIN_W,
@@ -55,7 +56,6 @@ export function StatusBarPane(): JSX.Element {
   const chapter = (): any | undefined => workspaceNode();
 
   const saveFlash = signal(false);
-  const popWidth = signal(STATUS_POP_MIN_W);
   let prevSavedAt: number | null = null;
   effect(() => {
     const at = savedAt();
@@ -91,8 +91,8 @@ export function StatusBarPane(): JSX.Element {
   const saveStatusText = (): string => {
     if (saveError() !== "") return "没能保存";
     const at = savedAt();
-    if (at > 0) return `${clockTime(at)} 保存`;
-    return "未保存";
+    if (at > 0) return `上次保存 ${clockTimeSeconds(at)}`;
+    return "尚未保存";
   };
 
   const sep = (): JSX.Element => (
@@ -129,32 +129,19 @@ export function StatusBarPane(): JSX.Element {
     );
   };
 
-  const modelPopup = (): JSX.Element => (
+  const applyModelCardOpen = (next: boolean): void => {
+    if (modelCardOpen() === next) return;
+    if (next) toggleModelCard();
+    else closeModelCard();
+  };
+
+  // 浮卡内容交给 Popover 挂在根覆盖层渲染：不再塞进只有 30px 高的状态栏容器里，避免原生视图裁切导致点了看不见。
+  const modelPopupContent = (): JSX.Element => (
     <View
       testID="statusModelCard"
       role="dialog"
       accessibilityLabel="各角色模型"
-      onLayout={(e) => {
-        const w = e.bounds.size.width;
-        if (w > 0 && Math.abs(w - popWidth()) > 0.5) popWidth.set(w);
-      }}
-      style={{
-        position: "absolute",
-        left: "50%",
-        bottom: STATUS_POP_BOTTOM,
-        transform: [{ translateX: -popWidth() / 2 }],
-        minWidth: STATUS_POP_MIN_W,
-        maxWidth: STATUS_POP_MAX_W,
-        padding: STATUS_POP_PAD,
-        borderRadius: RADIUS_MD,
-        backgroundColor: SURFACE_HIGH,
-        borderWidth: 0.5,
-        borderColor: BORDER_EDGE,
-        flexDirection: "column",
-        gap: STATUS_POP_GAP,
-        zIndex: 80,
-        boxShadow: SHADOW_STATUS_POP,
-      }}
+      style={{ width: "100%", flexDirection: "column", gap: STATUS_POP_GAP }}
     >
       {statusModelRows(roleModels()).length === 0
         ? (
@@ -175,26 +162,51 @@ export function StatusBarPane(): JSX.Element {
     </View>
   );
 
-  const modelButton = (): JSX.Element => (
-    // 原版 .st-status-model-slot：槽宽等于按钮布局宽（按钮自身 margin 0 -4px 外扩），浮卡 left:50% 锚在槽正中。
-    <View style={{ position: "relative", flexDirection: "row", alignItems: "center", height: LH_SM, minWidth: 0, flexShrink: 0 }}>
-        <FdButton
-          testID="statusModelButton"
-          variant="text"
-          compact
-          accessibilityLabel={modelCardOpen() ? "关闭模型详情" : "模型"}
-          onPress={() => toggleModelCard()}
-          class={modelCardOpen() ? "bg-fd-state-pressed" : ""}
-        >
-          <View style={{ flexDirection: "row", alignItems: "center", minWidth: 0 }}>
-            <Text style={{ fontSize: FONT_SM, lineHeight: LH_SM, fontWeight: 400, color: INK_PRIMARY, marginRight: STATUS_KEY_MR, flexShrink: 0 }}>模型</Text>
-            <Text style={{ fontSize: FONT_SM, lineHeight: LH_SM, fontWeight: 400, color: INK_PRIMARY, minWidth: 0, flexShrink: 1, numberOfLines: 1 }}>{modelButtonText(roleModels())}</Text>
-          </View>
-        </FdButton>
-        <If when={modelCardOpen()}>
-          {modelPopup()}
-        </If>
+  const modelTrigger = (
+    <ActionButton
+      testID="statusModelButton"
+      variant="text"
+      height={20}
+      minWidth={0}
+      paddingHorizontal={6}
+      borderRadius={RADIUS_XS}
+      accessibilityLabel={modelCardOpen() ? "关闭模型详情" : "模型"}
+      style={modelCardOpen() ? { backgroundColor: FILL_ACTIVE } : undefined}
+    >
+      <View style={{ flexDirection: "row", alignItems: "center", minWidth: 0 }}>
+        <Text style={{ fontSize: FONT_SM, lineHeight: LH_SM, fontWeight: 400, color: INK_PRIMARY, marginRight: STATUS_KEY_MR, flexShrink: 0 }}>模型</Text>
+        <Text style={{ fontSize: FONT_SM, lineHeight: LH_SM, fontWeight: 400, color: INK_PRIMARY, minWidth: 0, flexShrink: 1, numberOfLines: 1 }}>{modelButtonText(roleModels())}</Text>
       </View>
+    </ActionButton>
+  );
+
+  const modelButton = (): JSX.Element => (
+    <View style={{ flexDirection: "row", alignItems: "center", minWidth: 0, flexShrink: 0 }}>
+      <Popover
+        open={modelCardOpen()}
+        onOpenChange={(e: { open: boolean }) => applyModelCardOpen(e.open)}
+        placement="top"
+        align="center"
+        offset={6}
+        closeOnEscape
+        closeOnPressOutside={true}
+        onCancel={() => applyModelCardOpen(false)}
+        trigger={modelTrigger}
+        popupStyle={{
+          minWidth: STATUS_POP_MIN_W,
+          maxWidth: STATUS_POP_MAX_W,
+          padding: STATUS_POP_PAD,
+          borderRadius: RADIUS_MD,
+          backgroundColor: SURFACE_HIGH,
+          borderWidth: 0.5,
+          borderColor: BORDER_EDGE,
+          boxShadow: SHADOW_STATUS_POP,
+          flexDirection: "column",
+        }}
+      >
+        {modelPopupContent()}
+      </Popover>
+    </View>
   );
 
   return (

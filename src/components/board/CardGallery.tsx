@@ -12,7 +12,7 @@ import { isLightPalette } from "../ui-tokens";
 import { View, Image, Text, Scroll, signal } from "nsh";
 import { Button } from "nsh/base";
 import { ActionMenu } from "../ui-buttons";
-import { CARD_TRANSITION, INK_PRIMARY, INK_SECONDARY, INK_TERTIARY, SHADOW_CARD_LIFT, SURFACE_HIGH, TAG_BG, cardHoverBorderGradient, cardHoverShadow } from "../ui-tokens";
+import { CARD_TRANSITION, INK_PRIMARY, INK_SECONDARY, INK_TERTIARY, SHADOW_CARD_LIFT, SURFACE_HIGH, TAG_BG, cardHoverBorderGradient, cardHoverShadow, cardRestShadow } from "../ui-tokens";
 import {
   GALLERY_CARD_W,
   GALLERY_GAP,
@@ -145,7 +145,7 @@ function GalleryCardItem(props: {
         padding: 1,
         backgroundColor: hovered() && !isGame() && isLightPalette() ? "transparent" : (isGame() ? "#ffffff14" : PRINT_PAPER_EDGE),
         backgroundImage: hovered() && !isGame() && isLightPalette() ? cardHoverBorderGradient() : "none",
-        boxShadow: hovered() ? (isGame() ? SHADOW_CARD_LIFT : (isLightPalette() ? cardHoverShadow() : PRINT_SHADOW_LIFT)) : PRINT_SHADOW,
+        boxShadow: hovered() ? cardHoverShadow() : cardRestShadow(),
         transform: hovered() ? "translateY(-2px)" : "none",
         overflow: "hidden",
         flexDirection: "column",

@@ -1,20 +1,18 @@
 /**
- * Reading an OpenAI-compatible SSE body, one event at a time.
- *
- * Two runtimes have this stream: the DSH plugin talks to the host's model service
- * (`lib/model-runtime.js`), the standalone app talks to an endpoint it configures itself
- * (`electron/provider.js`). They must agree on framing, because the failure mode of disagreeing
- * is silence — a stream that never frames yields an empty answer and a fake `finish`.
+ * Reading an OpenAI-compatible SSE body, one event at a time. This is the only SSE parser in the
+ * app: `model-runtime.js` streams both Agnes and custom providers through `streamEvents`.
  *
  * The rules, in one place:
  *
  *  - Frames are separated by a blank line. Both `\n\n` and `\r\n\r\n` occur in the wild (proxies
- *    and gateways rewrite line endings), so CRLF is normalised before scanning.
- *  - `data:` lines carry the payload; `[DONE]` ends the stream; a line that is not JSON is
- *    skipped rather than thrown, because endpoints interleave comments and keep-alives.
- *  - `finish_reason` maps through ONE table (`FINISH_KINDS`), shared with `model-runtime.js`:
- *    `length` means the answer was cut off, and anything that is not `stop`/`max-tokens` means
- *    there is no usable text.
+ *    and gateways rewrite line endings), and either byte may land in a different network chunk,
+ *    so CRLF is normalised on the whole buffer after each chunk is appended.
+ *  - `data:` lines carry the payload (multiple `data:` lines of one frame are joined by newline);
+ *    `[DONE]` ends the stream immediately; a line that is not JSON is skipped rather than thrown,
+ *    because endpoints interleave comments and keep-alives. A JSON `error` field is a failure.
+ *  - `finish_reason` maps through `FINISH_KINDS`: `length` means the answer was cut off, and
+ *    anything that is not `stop`/`max-tokens` means there is no usable text.
+ *  - At most one `finish` event is produced for the whole stream.
  *  - The reader is always cancelled: a consumer that stops early leaves the connection open
  *    otherwise, and a long-running process accumulates those.
  */
@@ -22,10 +20,7 @@
 /**
  * The finish reasons an OpenAI-compatible stream can report, in this app's vocabulary.
  *
- * ONE table for both runtimes. It used to exist twice: `model-runtime.js` mapped
- * `content_filter` to `content-filter`, while this file recognised only `stop` and `length` and
- * let everything else fall through to the end-of-stream default of `stop` — so the same filtered
- * answer was a failure in the DSH plugin and a finished reply in the standalone app.
+ * ONE table for every caller, so a `content_filter` reply is mapped the same way on every route.
  *
  * Anything that is not `stop` and not `max-tokens` means there is no usable text; that rule lives
  * in `streamText`, which reads these kinds.
@@ -58,20 +53,41 @@ function textOf(delta) {
   return content.map((part) => (typeof part?.text === 'string' ? part.text : '')).join('')
 }
 
+function errorMessageOf(error) {
+  if (error === undefined || error === null) return undefined
+  const message = typeof error === 'string' ? error : error?.message
+  if (typeof message === 'string' && message !== '') return message
+  try { return JSON.stringify(error) || '模型服务返回错误' } catch { return '模型服务返回错误' }
+}
+
 /**
- * The events one SSE frame carries.
+ * The events one SSE frame carries, and whether the frame ended the stream with `[DONE]`.
  *
- * A frame is `data: {...}` on one or more lines; anything else is a comment or a keep-alive.
- * `{ kind: 'stop' }` / `{ kind: 'max-tokens' }` is reported as the app's finish reason.
+ * Spec-compliant frames join multiple `data:` lines with a newline. A few gateways send separate
+ * JSON objects on separate `data:` lines instead, so when the joined text is not JSON we retry
+ * line by line rather than dropping the frame's text.
  */
-function eventsOfFrame(frame) {
+function readFrame(frame) {
+  const payloads = frame.split('\n')
+    .filter((line) => line.startsWith('data:'))
+    .map((line) => line.slice(5).trim())
+    .filter((payload) => payload !== '')
+  if (payloads.length === 0) return { events: [], done: false }
+  if (payloads.includes('[DONE]')) return { events: [], done: true }
+
+  const parsedList = []
+  try {
+    parsedList.push(JSON.parse(payloads.join('\n')))
+  } catch {
+    for (const payload of payloads) {
+      try { parsedList.push(JSON.parse(payload)) } catch { /* non-JSON keep-alive or comment */ }
+    }
+  }
+
   const events = []
-  for (const line of frame.split('\n')) {
-    if (!line.startsWith('data:')) continue
-    const payload = line.slice(5).trim()
-    if (payload === '' || payload === '[DONE]') continue
-    let parsed
-    try { parsed = JSON.parse(payload) } catch { continue }
+  for (const parsed of parsedList) {
+    const errorMessage = errorMessageOf(parsed?.error)
+    if (errorMessage !== undefined) throw new Error(errorMessage)
     const text = textOf(parsed?.choices?.[0]?.delta)
     if (text !== '') events.push({ type: 'text-delta', text })
     const reason = parsed?.choices?.[0]?.finish_reason
@@ -79,7 +95,7 @@ function eventsOfFrame(frame) {
       events.push({ type: 'finish', reason: finishReasonOf(reason) })
     }
   }
-  return events
+  return { events, done: false }
 }
 
 /**
@@ -92,36 +108,47 @@ export async function* streamEvents(reader) {
   const decoder = new globalThis.TextDecoder()
   let buffer = ''
   let finishSent = false
-  const drain = (frame) => {
-    const events = eventsOfFrame(frame)
-    if (events.some((event) => event.type === 'finish')) finishSent = true
-    return events
-  }
+  let sawDone = false
   try {
-    while (true) {
+    while (!sawDone) {
       const { value, done } = await reader.read()
-      if (done) break
       // Accumulate FIRST, then normalise. Normalising each chunk on its own never collapses a
       // CRLF whose `\r` ends one chunk and whose `\n` starts the next, so a gateway that writes
       // in that pattern produced no frame separator at all: every event stayed buffered until the
       // body closed and then arrived in one batch, which on the standalone app looks like the
       // model thinking for a long time and then answering all at once.
-      buffer += decoder.decode(value, { stream: true })
+      // A trailing lone `\r` is left untouched until the next chunk proves whether `\n` follows.
+      buffer += done ? decoder.decode() : decoder.decode(value, { stream: true })
       buffer = buffer.replace(/\r\n/g, '\n')
+      if (done) {
+        // The last frame may arrive without its terminating blank line.
+        if (buffer.trim() !== '') {
+          const { events } = readFrame(buffer)
+          for (const event of events) {
+            if (event.type === 'finish' && finishSent) continue
+            if (event.type === 'finish') finishSent = true
+            yield event
+          }
+        }
+        break
+      }
       let at = buffer.indexOf('\n\n')
-      while (at >= 0) {
+      while (at >= 0 && !sawDone) {
         const frame = buffer.slice(0, at)
         buffer = buffer.slice(at + 2)
-        for (const event of drain(frame)) yield event
+        const result = readFrame(frame)
+        for (const event of result.events) {
+          if (event.type === 'finish' && finishSent) continue
+          if (event.type === 'finish') finishSent = true
+          yield event
+        }
+        // [DONE] stops the loop at once: no further reader.read(), and finally cancels the body.
+        if (result.done) sawDone = true
         at = buffer.indexOf('\n\n')
       }
     }
-    // The decoder may hold bytes for a multi-byte character, and the last frame may arrive
-    // without its terminating blank line. Both belong to the answer.
-    buffer = (buffer + decoder.decode()).replace(/\r\n/g, '\n')
-    if (buffer.trim() !== '') for (const event of drain(buffer)) yield event
   } finally {
-    await reader.cancel().catch(() => {})
+    try { await reader.cancel() } catch { /* cancelling an ended or errored body may reject */ }
   }
   if (!finishSent) yield { type: 'finish', reason: { kind: 'stop' } }
 }

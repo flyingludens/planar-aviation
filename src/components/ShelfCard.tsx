@@ -31,6 +31,7 @@ import {
   SHELF_TITLE_LH,
   cardHoverBorderGradient,
   cardHoverShadow,
+  cardRestShadow,
   isLightPalette,
 } from "./ui-tokens";
 import {
@@ -89,7 +90,7 @@ export function ShelfCard(props: ShelfCardProps): JSX.Element {
         overflow: "hidden",
         flexDirection: "column",
         cursor: "pointer",
-        boxShadow: hovered() ? cardHoverShadow() : SHELF_CARD_SHADOW,
+        boxShadow: hovered() ? cardHoverShadow() : cardRestShadow(),
         ...CARD_TRANSITION,
       }}
     >

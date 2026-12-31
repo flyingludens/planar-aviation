@@ -5,7 +5,9 @@ import type { JSX } from "nsh";
 import { View, Text, Scroll, signal, untracked } from "nsh";
 import { FdButton, FdCard, FdFormField, FdListRow } from "fang-material-style-nsh";
 import { AppInput } from "../app-input";
-import { TitlelessWindow } from "../TitlelessWindow";
+import { CompactFormDialog } from "../CompactFormDialog";
+import { ActionButton } from "../ui-buttons";
+import { DLG_HINT_WRAP_STYLE, DLG_INLINE_ROW_STYLE, DLG_STACK_COMPACT_STYLE, DialogBodyText, DialogCaptionText, DialogField, DialogSectionText } from "../dialog-typography";
 import { FONT_MD, FONT_SM, INK_PRIMARY, INK_TERTIARY, LH_MD, LH_SM, UI_FONT } from "../ui-tokens";
 import { BoardPageHeader } from "./BoardPageHeader";
 import { DETAIL_PANEL_BG, DETAIL_PANEL_RADIUS } from "./board-layout";
@@ -96,17 +98,31 @@ function WritingStyleNewDialog(props: { onClose: () => void }): JSX.Element {
   };
 
   return (
-    <TitlelessWindow id="dialog-writing-style" open={true} testID="writingStyleDialog" title="新建流派" width={520} height={480} onClose={props.onClose}>
-      <View style={{ flexDirection: "column", gap: 12, minWidth: 0 }}>
-        <FdFormField label="风格名称">
+    <CompactFormDialog
+      id="dialog-writing-style"
+      open={true}
+      testID="writingStyleDialog"
+      title="新建风格"
+      width={520}
+      initialHeight={520}
+      cancelTestID="styleNewCancel"
+      confirmTestID="writing-style-save"
+      confirmLabel="保存"
+      confirmAccessibilityLabel="保存"
+      busy={busy()}
+      onCancel={props.onClose}
+      onConfirm={submit}
+    >
+      <>
+        <DialogField label="风格名称">
           <AppInput
             testID="writing-style-name"
             value={name()}
             onChange={({ value }) => name.set(value)}
             accessibilityLabel="风格名称"
           />
-        </FdFormField>
-        <FdFormField label="风格描述">
+        </DialogField>
+        <DialogField label="风格描述">
           <AppInput
             testID="writing-style-prompt"
             multiline
@@ -114,42 +130,40 @@ function WritingStyleNewDialog(props: { onClose: () => void }): JSX.Element {
             onChange={({ value }) => prompt.set(value)}
             accessibilityLabel="风格描述"
           />
-        </FdFormField>
-        <FdFormField label="风格来源">
-          <AppInput
-            testID="writing-style-source"
-            multiline
-            value={source()}
-            onChange={({ value }) => source.set(value)}
-            accessibilityLabel="风格来源"
-          />
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginTop: 8 }}>
-            <FdButton testID="writing-style-source-file" variant="text" onPress={readFile}>从文件读取</FdButton>
-            <FdButton testID="writing-style-generate" variant="text" disabled={busy()} onPress={generate}>生成</FdButton>
+        </DialogField>
+        <DialogField label="风格来源">
+          <View style={DLG_STACK_COMPACT_STYLE}>
+            <AppInput
+              testID="writing-style-source"
+              multiline
+              value={source()}
+              onChange={({ value }) => source.set(value)}
+              accessibilityLabel="风格来源"
+            />
+            <View style={DLG_INLINE_ROW_STYLE}>
+              <ActionButton testID="writing-style-source-file" variant="text" onPress={readFile}>从文件读取</ActionButton>
+              <ActionButton testID="writing-style-generate" variant="text" disabled={busy()} onPress={generate}>生成</ActionButton>
+            </View>
           </View>
-        </FdFormField>
-        <If when={error() !== ""}>
+        </DialogField>
+        {error() !== "" ? (
           <View testID="styleError">
-            <Text style={{ fontFamily: UI_FONT, fontSize: FONT_SM, lineHeight: LH_SM, color: INK_PRIMARY }}>{error()}</Text>
+            <DialogBodyText>{error()}</DialogBodyText>
           </View>
-        </If>
-        <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8 }}>
-          <FdButton testID="styleNewCancel" variant="text" onPress={props.onClose}>取消</FdButton>
-          <FdButton testID="writing-style-save" variant="filled" disabled={busy()} onPress={submit}>保存</FdButton>
-        </View>
-      </View>
-    </TitlelessWindow>
+        ) : null}
+      </>
+    </CompactFormDialog>
   );
 }
 
 function StyleDetailBody(props: { id: string; name: string; prompt: string; isActive: boolean; onUse: () => void }): JSX.Element {
   return (
     <View style={{ flexDirection: "column", gap: 12, minWidth: 0 }}>
-      <Text style={{ fontFamily: UI_FONT, fontSize: 16, lineHeight: 24, fontWeight: 400, color: INK_PRIMARY }}>{props.name}</Text>
-      <Text style={{ fontFamily: UI_FONT, fontSize: FONT_MD, lineHeight: LH_MD, color: INK_PRIMARY }}>{props.prompt}</Text>
+      <DialogSectionText>{props.name}</DialogSectionText>
+      <DialogBodyText>{props.prompt}</DialogBodyText>
       <If when={!props.isActive}>
         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end" }}>
-          <FdButton testID="writing-style-use" variant="filled" onPress={props.onUse}>设为当前</FdButton>
+          <FdButton testID="writing-style-use" variant="filled" compact onPress={props.onUse}>设为当前</FdButton>
         </View>
       </If>
     </View>
@@ -175,15 +189,16 @@ export function WritingStylesPage(): JSX.Element {
   return (
     <View style={{ flex: 1, minHeight: 0, flexDirection: "column", minWidth: 0 }}>
       <BoardPageHeader
-        title="流派"
+        title="风格"
         actions={
-          <FdButton testID="writing-style-new" variant="filled" onPress={() => newOpen.set(true)}>新建</FdButton>
+          <FdButton testID="writing-style-new" variant="filled" compact onPress={() => newOpen.set(true)}>新建</FdButton>
         }
       />
+      <View style={DLG_HINT_WRAP_STYLE}><DialogCaptionText>用来保存和设置写作风格；「设为当前」后，AI 生成与润色会遵循当前选中的风格。</DialogCaptionText></View>
 
       <If when={styles().length === 0}>
         <View style={{ paddingVertical: 2, flexShrink: 0 }}>
-          <Text style={{ fontFamily: UI_FONT, fontSize: FONT_SM, lineHeight: LH_SM, color: INK_TERTIARY }}>还没有流派。</Text>
+          <DialogCaptionText>还没有保存的写作风格。</DialogCaptionText>
         </View>
       </If>
 
@@ -200,7 +215,7 @@ export function WritingStylesPage(): JSX.Element {
                       divided={false}
                       onActivate={() => pickedId.set(String(style().id))}
                     >
-                      <Text style={{ fontFamily: UI_FONT, numberOfLines: 1, fontSize: FONT_MD, lineHeight: LH_MD, color: INK_PRIMARY }}>{style().name}</Text>
+                      <DialogBodyText numberOfLines={1}>{style().name}</DialogBodyText>
                       <If when={activeId() === style().id}>
                         <View testID={`styleActiveBadge-${style().id}`}>
                           <Text style={{ fontFamily: UI_FONT, fontSize: FONT_SM, lineHeight: LH_SM, color: INK_PRIMARY }}>使用中</Text>

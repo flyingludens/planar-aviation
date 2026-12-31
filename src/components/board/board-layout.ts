@@ -114,13 +114,13 @@ export const PRINT_WELL_SHADOW: any[] = [
 ];
 /** 相纸投影 --st-print-shadow：接触影 + 环境影。 */
 export const PRINT_SHADOW: any[] = [
-  { x: 0, y: 1, blur: 2, spread: 0, color: "rgba(0,0,0,0.34)" },
-  { x: 0, y: 6, blur: 16, spread: 0, color: "rgba(0,0,0,0.28)" },
+  { x: 0, y: 3, blur: 12, spread: -3, color: "rgba(0,0,0,0.14)" },
+  { x: 0, y: 10, blur: 28, spread: -6, color: "rgba(0,0,0,0.12)" },
 ];
-/** 相纸悬停投影 --st-print-shadow-lift。 */
+/** 相纸悬停投影：统一柔和扩散低透明阴影。 */
 export const PRINT_SHADOW_LIFT: any[] = [
-  { x: 0, y: 2, blur: 4, spread: 0, color: "rgba(0,0,0,0.38)" },
-  { x: 0, y: 12, blur: 28, spread: 0, color: "rgba(0,0,0,0.34)" },
+  { x: 0, y: 4, blur: 14, spread: -2, color: "rgba(0,0,0,0.16)" },
+  { x: 0, y: 16, blur: 36, spread: -8, color: "rgba(0,0,0,0.14)" },
 ];
 
 // ---- 概览/提案/版本/流派 共用的分栏骨架 ----
@@ -393,6 +393,22 @@ export interface EdgeDrawSpec {
   plateH: number;
   arrowPoints: string;
   hiddenSpans: { x1: number; y1: number; x2: number; y2: number }[];
+  /** 完全暴露在卡片外的实线段（不穿到任何卡片底下画，避免半透明卡面透出正常遮挡线）。 */
+  wireSegments: { i: number; x1: number; y1: number; x2: number; y2: number; length: number; angle: number }[];
+}
+
+function subtractIntervals(base: [number, number][], cut: [number, number][]): [number, number][] {
+  let out = base.map((r) => [r[0], r[1]] as [number, number]);
+  for (const [c0, c1] of cut) {
+    const next: [number, number][] = [];
+    for (const [a0, a1] of out) {
+      if (c1 <= a0 || c0 >= a1) { next.push([a0, a1]); continue; }
+      if (c0 > a0) next.push([a0, c0]);
+      if (c1 < a1) next.push([c1, a1]);
+    }
+    out = next;
+  }
+  return out.filter(([a, b]) => b - a > 1e-6);
 }
 
 /** 按原版 relations.js 的规则算出一组边的实线、箭头、标签底板与穿卡虚线段。 */
@@ -428,14 +444,31 @@ export function computeEdgeSpecs(
           `${arrowX - unitX * 3 + normalX * 4},${arrowY - unitY * 3 + normalY * 4}`,
           `${arrowX - unitX * 3 - normalX * 4},${arrowY - unitY * 3 - normalY * 4}`,
         ].join(" ");
+    // 虚线只画「被非两端卡片的第三方卡片遮挡」的区段；源卡/目标卡自身正常遮挡的部分不画虚线。
     const occluders = boxes.filter(
       (box) => box.id === undefined || (box.id !== edge.fromId && box.id !== edge.toId),
     );
-    const hiddenSpans = hiddenIntervals(start, end, occluders).map(([from, to]) => ({
+    const endpointBoxes = boxes.filter(
+      (box) => box.id !== undefined && (box.id === edge.fromId || box.id === edge.toId),
+    );
+    const onlyThirdParty = subtractIntervals(
+      hiddenIntervals(start, end, occluders),
+      hiddenIntervals(start, end, endpointBoxes),
+    );
+    const hiddenSpans = onlyThirdParty.map(([from, to]) => ({
       x1: start.x + dx * from,
       y1: start.y + dy * from,
       x2: start.x + dx * to,
       y2: start.y + dy * to,
+    }));
+    const wireSegments = visibleIntervals(start, end, boxes).map(([from, to], i) => ({
+      i,
+      x1: start.x + dx * from,
+      y1: start.y + dy * from,
+      x2: start.x + dx * to,
+      y2: start.y + dy * to,
+      length: (to - from) * length,
+      angle: length === 0 ? 0 : (Math.atan2(dy, dx) * 180) / Math.PI,
     }));
     specs.push({
       key: edge.key,
@@ -451,6 +484,7 @@ export function computeEdgeSpecs(
       plateH,
       arrowPoints,
       hiddenSpans,
+      wireSegments,
     });
   }
   return specs;

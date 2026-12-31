@@ -25,7 +25,7 @@ const GESTURE_ROWS: Array<{ id: GestureName; label: string }> = [
 export function ShortcutsSettingsPanel(): JSX.Element {
   return (
     <SettingsPanelColumn testID="shortcutsSettingsPanel">
-      <SettingsGroup title="快捷键">
+      <SettingsGroup>
         <View style={{ width: "100%", flexDirection: "column", gap: 8 }}>
           <Each of={GESTURE_ROWS} key="index">
             {(row) => (
@@ -37,7 +37,7 @@ export function ShortcutsSettingsPanel(): JSX.Element {
                 />
                 <FdButton
                   testID={`chord-reset-${row().id}`}
-                  variant="text"
+                  variant="outlined"
                   compact
                   onPress={() => setChord(row().id, null)}
                 >
@@ -47,7 +47,7 @@ export function ShortcutsSettingsPanel(): JSX.Element {
             )}
           </Each>
           <View style={{ height: SETTINGS_ROW_H, width: "100%", flexDirection: "row", alignItems: "center", justifyContent: "flex-end" }}>
-            <FdButton testID="chords-reset" variant="text" onPress={() => resetAllChords()}>
+            <FdButton testID="chords-reset" variant="outlined" compact onPress={() => resetAllChords()}>
               恢复默认
             </FdButton>
           </View>

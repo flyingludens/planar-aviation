@@ -155,7 +155,7 @@ function sectionWritingStyle(book) {
   const writingStyle = book.activeWritingStyle
   if (writingStyle === null || writingStyle === undefined || typeof writingStyle.prompt !== 'string' || writingStyle.prompt.trim() === '') return ''
   const name = typeof writingStyle.name === 'string' ? writingStyle.name.trim() : ''
-  return `文风流派${name === '' ? '' : `「${name}」`}：${writingStyle.prompt.trim()}`
+  return `写作风格${name === '' ? '' : `「${name}」`}：${writingStyle.prompt.trim()}`
 }
 
 /** 其他章的梗概（当前章除外）。 */

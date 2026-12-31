@@ -70,5 +70,10 @@ export const PIN_URI = svgUri(
 const ARROW_URI_FOR = (fill: string): string =>
   svgUri(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" width="20" height="20"><polygon points="18,10 7,14 7,6" fill="${fill}"/></svg>`);
 
+export function arrowSvgUri(fill: string): string { return ARROW_URI_FOR(fill); }
+export function resolveBoardArrowUri(picked: boolean): string {
+  return ARROW_URI_FOR(picked ? BOARD_THREAD_SELECTED_COLOR : BOARD_THREAD_COLOR);
+}
+
 export const ARROW_URI = ARROW_URI_FOR(BOARD_THREAD_COLOR);
 export const ARROW_SELECTED_URI = ARROW_URI_FOR(BOARD_THREAD_SELECTED_COLOR);

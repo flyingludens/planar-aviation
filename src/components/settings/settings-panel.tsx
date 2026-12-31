@@ -74,10 +74,10 @@ export function SettingsPanelColumn(props: { testID?: string; children?: JSX.Ele
   );
 }
 
-export function SettingsGroup(props: { title: string; testID?: string; children?: JSX.Element }): JSX.Element {
+export function SettingsGroup(props: { title?: string; testID?: string; children?: JSX.Element }): JSX.Element {
   return (
     <View testID={props.testID} style={settingsGroupStyle()}>
-      <Text style={SETTINGS_TITLE_STYLE}>{props.title}</Text>
+      {props.title !== undefined && props.title !== "" ? <Text style={SETTINGS_TITLE_STYLE}>{props.title}</Text> : null}
       {props.children}
     </View>
   );

@@ -6,7 +6,8 @@
 import type { JSX } from "nsh";
 import { Clipboard, Scroll, Text, View, signal } from "nsh";
 import { FdButton, FdCard, FdSegmented, FdSelect } from "fang-material-style-nsh";
-import { answers, answersError, closePanelIf, deleteAnswer, events, historySidebarWidth, insertFromLog, loadEvents, notify } from "../store";
+import { ActionButton } from "./ui-buttons";
+import { answers, answersError, closePanelIf, deleteAnswer, events, historySidebarWidth, insertFromLog, loadEvents, notify, stopPolishIfRunning } from "../store";
 import { SERIF_FONT } from "./serif-font";
 import { RAIL_BODY_PAD_X, RAIL_BODY_PB } from "./rail-layout";
 import {
@@ -56,7 +57,7 @@ const EVENT_LABELS: Record<string, string> = {
   consistency: "检查一致性",
   overview: "刷新概览",
   model: "模型调用",
-  "writingStyle.generate": "生成流派",
+  "writingStyle.generate": "生成风格",
 };
 
 export function HistorySidebar(props: HistorySidebarProps): JSX.Element {
@@ -139,7 +140,7 @@ export function HistorySidebar(props: HistorySidebarProps): JSX.Element {
         if (w > 0 && Math.abs(w - liveWidth()) > 0.25) liveWidth.set(w);
       }}
       onKeyDown={(event) => {
-        if (event.key === "Escape") closePanelIf("answers");
+        if (event.key === "Escape") { if (stopPolishIfRunning()) return; closePanelIf("answers"); }
       }}
       style={{
         flexDirection: "column",
@@ -294,8 +295,8 @@ export function HistorySidebar(props: HistorySidebarProps): JSX.Element {
                                 <FdButton testID={"answerCopy-" + String(item().id)} variant="text" compact onPress={() => copyOne(item())}>复制</FdButton>
                                 <FdButton testID={"answerInsert-" + String(item().id)} variant="text" compact onPress={() => insertOne(item())}>插入正文</FdButton>
                                 <If when={confirmDeleteId() === item().id}>
-                                  <FdButton testID={"answerDeleteCancel-" + String(item().id)} variant="text" compact onPress={() => confirmDeleteId.set("")}>取消</FdButton>
-                                  <FdButton testID={"answerDeleteConfirm-" + String(item().id)} variant="filled" compact disabled={busyId() !== ""} onPress={() => removeOne(String(item().id))}>确认删除</FdButton>
+                                  <ActionButton testID={"answerDeleteCancel-" + String(item().id)} variant="text" onPress={() => confirmDeleteId.set("")}>取消</ActionButton>
+                                  <ActionButton testID={"answerDeleteConfirm-" + String(item().id)} variant="filled" disabled={busyId() !== ""} onPress={() => removeOne(String(item().id))}>确认删除</ActionButton>
                                 </If>
                                 <If when={confirmDeleteId() !== item().id}>
                                   <FdButton testID={"answerDelete-" + String(item().id)} variant="text" compact onPress={() => confirmDeleteId.set(String(item().id))}>删除</FdButton>

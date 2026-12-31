@@ -8,6 +8,7 @@ import { Image, Text, View, cleanup, effect, reduceMotion, signal, untracked } f
 import { Button, Input } from "nsh/base";
 import {
   closeFind,
+  stopPolishIfRunning,
   workspaceText,
   isCodeLayerOpen,
   workspaceCodeFormat,
@@ -47,8 +48,8 @@ import {
   STATE_TRANSITION,
 } from "./ui-tokens";
 
-const COLLAPSED_W = 60;
-const EXPANDED_W = 232;
+const COLLAPSED_W = 50;
+const EXPANDED_W = 236;
 const HEIGHT = 28;
 const OPEN_MS = 280;
 const FIND_ID = "findCapsule";
@@ -213,16 +214,17 @@ export function FindCapsule(): JSX.Element {
           selected={open()}
           onPress={toggleFindOpen}
           style={{
-            width: open() ? 24 : 56,
-            height: open() ? 24 : 28,
+            width: open() ? 28 : COLLAPSED_W,
+            height: 28,
             padding: 0,
-            paddingLeft: open() ? 0 : 5,
+            paddingLeft: open() ? 0 : 8,
+            paddingRight: open() ? 0 : 8,
             gap: DESK_SHORTCUT_GAP,
             borderWidth: 0,
             borderRadius: 999,
             flexDirection: "row",
             alignItems: "center",
-            justifyContent: open() ? "center" : "flex-start",
+            justifyContent: "center",
             flexShrink: 0,
             cursor: "pointer",
             backgroundColor: open() ? FILL_SELECTED : "transparent",
@@ -256,7 +258,7 @@ export function FindCapsule(): JSX.Element {
             onChange={(e: { value: string }) => onQueryChange(e.value)}
             onSubmit={() => stepHit(1)}
             onKeyPress={(e: { key: string }) => {
-              if (e.key === "Escape") closeAndFocus();
+              if (e.key === "Escape") { if (stopPolishIfRunning()) return; closeAndFocus(); }
             }}
             placeholder="查找…"
             autoFocus

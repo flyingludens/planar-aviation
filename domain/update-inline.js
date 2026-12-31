@@ -8,7 +8,8 @@ export function inlineUpdateRowModel(input) {
   const pct = input?.percent
   const ver = String(info?.latest ?? '').replace(/^v/i, '')
   if (st === 'available' && info) {
-    const manual = info.canInstall !== true && info.kind !== 'package'
+    // 单轨整包更新：不可自动安装时一律手动下载，不再按代码包豁免
+    const manual = info.canInstall !== true
     return {
       visible: true,
       label: manual ? 'v' + ver + ' 下载' : 'v' + ver + ' 安装',

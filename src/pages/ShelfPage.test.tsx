@@ -24,8 +24,9 @@ const seedProseBook = async (libraryDir: string, title: string, prose: string) =
     { ...first.book, nodes: [{ title: "第一章 起笔", level: "chapter", text: prose }] },
     { expectedToken: first.token, folder: created.folder, expectedBoardToken: first.boardToken },
   );
+  // 锚点跟随：普通保存不再生成 manuscript.md 镜像，正文直接验 book.json；manuscriptPath 仅供 removeFiles:false 移除用例检验。
+  expect(await readTextFile(join(libraryDir, created.folder, "book.json"))).toContain(prose);
   const manuscriptPath = join(libraryDir, created.folder, "manuscript.md");
-  expect(await readTextFile(manuscriptPath)).toContain(prose);
   return { folder: created.folder, manuscriptPath };
 };
 
@@ -75,7 +76,8 @@ test("书架重命名是页内内联表单：改书名与文件夹且不进入�
     const renamedDir = join(libDir, "改名后甲");
     expect(await pathExists(join(renamedDir, "book.json"))).toBe(true);
     expect(await pathExists(join(libDir, originalFolder))).toBe(false);
-    expect(await readTextFile(join(renamedDir, "manuscript.md"))).toContain("# 改名后甲");
+    // 锚点跟随：改名落盘验 book.json 标题，不再依赖 manuscript.md 镜像。
+    expect(JSON.parse(String(await readTextFile(join(renamedDir, "book.json")))).title).toBe("改名后甲");
   } finally {
     await removePath(home, { recursive: true, force: true });
   }

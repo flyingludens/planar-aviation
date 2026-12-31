@@ -20,6 +20,7 @@ import {
   retryProposal,
   sendChatDraft,
   setChatDraft,
+  stopPolishIfRunning,
   typography,
 } from "../store";
 import { AppText } from "./AppText";
@@ -179,7 +180,7 @@ export function ChatComposerBox(): JSX.Element {
           void sendChatDraft();
         }}
         onKeyPress={(e: { key: string }) => {
-          if (e.key === "Escape") closeChatComposer();
+          if (e.key === "Escape") { if (stopPolishIfRunning()) return; closeChatComposer(); }
         }}
         onContentSizeChange={(e: { size: { width: number; height: number } }) => {
           const h = Math.max(CHAT_INPUT_LH, Math.min(CHAT_INPUT_MAX_H, e.size.height));
@@ -395,7 +396,7 @@ export function ProposalDockBox(): JSX.Element {
   // 改进方向输入框展开时优先于编辑器 Escape 收起自身；收起后解绑交还底层 Escape。
   effect(() => {
     if (!steerOpen()) return;
-    return keymap.bind("escape", () => { steerOpen.set(false); }, { when: "always" });
+    return keymap.bind("escape", () => { if (stopPolishIfRunning()) return; steerOpen.set(false); }, { when: "always" });
   });
   effect(() => {
     const pid = String(proposal()?.id ?? "");

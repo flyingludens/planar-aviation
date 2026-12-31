@@ -21,6 +21,7 @@ import { normalizeCodeFormat, syntaxToneClass, getDocumentRenderer } from "../..
 import { pmPosFromPlainOffset, plainOffsetFromPmPos } from "../../domain/detail-layers.js";
 import { activeLineIndexForOffsets } from "../../domain/code-layer-model.js";
 import { editorRef, type EditorSelectionHandle } from "./editor-ref";
+import { undoRedoKeymap } from "./editor-keymap";
 import { BORDER_INK, INK_PRIMARY, INK_TERTIARY, MONOSPACE_FONT, isLightPalette } from "./ui-tokens";
 
 export const CODE_LAYER_RED = "#d93025";
@@ -50,6 +51,7 @@ export function CodeLayerEditor(props: { onFocusChange?: (focused: boolean) => v
     format: "text",
     plugins: [
       { plugin: "history" },
+      undoRedoKeymap(),
       { plugin: "baseKeymap" },
       new RichEditorPlugin(CODE_SYNTAX_PLUGIN_KEY),
     ],

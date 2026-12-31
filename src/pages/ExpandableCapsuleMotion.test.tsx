@@ -19,10 +19,10 @@ test("层级胶囊收回后图标在 28px 胶囊内居中（左偏移 7px）且�
     await app.waitFor("id:detailLevelControl");
     await app.press("id:detailLevel-1");
     await app.waitUntil(() => (app.layout("id:detailLevelControl")?.width ?? 0) > 30);
-    await app.press("id:detailLevel-2");
-    await app.waitUntil(() => app.accessibility("id:detailLevel-2")?.selected === true);
+    await app.press("id:detailLevel-code");
+    await app.waitUntil(() => app.accessibility("id:detailLevel-code")?.selected === true);
     // 触发收回
-    await app.press("id:detailLevel-2");
+    await app.press("id:detailLevel-code");
 
     const findCtl = (ns: any[]): any => { for (const n of ns) { if (n.testID === "detailLevelControl") return n; const r = findCtl(n.children ?? []); if (r) return r; } return null; };
     const findImg = (ns: any[]): any => { for (const n of ns) { if (n.type === "image") return n; const r = findImg(n.children ?? []); if (r) return r; } return null; };

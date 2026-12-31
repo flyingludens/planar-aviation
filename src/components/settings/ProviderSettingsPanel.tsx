@@ -1,13 +1,13 @@
 /**
  * 设置 · 提供商：表格列出已配置的模型提供商，一行一个提供商；点击行展开查看模型列表，
- * 每个模型用开关控制是否在「模型配置」中可选。顶部「添加」进入设置页内的提供商配置页面。
+ * 每个模型用开关控制是否在「模型配置」中可选。顶部「添加」与行内「编辑」打开独立弹窗配置提供商，下方表格保持常驻。
  */
 import type { JSX } from "nsh";
 import { Text, View, signal } from "nsh";
 import { FdButton, FdSwitch } from "fang-material-style-nsh";
 import { deleteProvider, providers, setProviderModelEnabled } from "../../store";
 import { ConfirmDialog } from "../ConfirmDialog";
-import { ModelProviderPage } from "../ModelProviderDialog";
+import { ModelProviderDialog } from "../ModelProviderDialog";
 import type { EditableProvider } from "../ModelProviderDialog";
 import {
   BORDER_EDGE,
@@ -23,7 +23,6 @@ import {
   SURFACE,
   UI_FONT,
 } from "../ui-tokens";
-import { SETTINGS_TITLE_STYLE } from "./settings-panel";
 
 type ProviderRow = EditableProvider;
 
@@ -103,22 +102,7 @@ export function ProviderSettingsPanel(): JSX.Element {
 
   return (
     <>
-      <If when={editorOpen()}>
-        <View testID="providerSettingsPanel" style={{ width: "100%", flexDirection: "column", gap: SPACE_4, minWidth: 0 }}>
-          <View style={{ height: 32, flexDirection: "row", alignItems: "center", gap: SPACE_3 }}>
-            <FdButton testID="providerBack" variant="text" compact onPress={closeEditor}>
-              ← 返回
-            </FdButton>
-            <Text testID="providerEditorTitle" style={SETTINGS_TITLE_STYLE}>
-              {editorRow() === null ? "添加提供商" : "编辑提供商"}
-            </Text>
-          </View>
-          <View style={{ width: 340, maxWidth: "100%", alignSelf: "flex-start", minWidth: 0 }}>
-            <ModelProviderPage provider={editorRow()} onClose={closeEditor} />
-          </View>
-        </View>
-      </If>
-      <If when={!editorOpen()}>
+      {editorOpen() ? <ModelProviderDialog provider={editorRow()} onClose={closeEditor} /> : null}
       <View testID="providerSettingsPanel" style={{ width: "100%", maxWidth: 760, flexDirection: "column", gap: SPACE_3, minWidth: 0 }}>
         <View testID="providerTopBar" style={{ height: 32, flexDirection: "row", alignItems: "center", justifyContent: "flex-end" }}>
           <FdButton testID="providerNew" variant="text" compact onPress={openAdd}>
@@ -287,7 +271,6 @@ export function ProviderSettingsPanel(): JSX.Element {
             if (!deleting()) deleteTarget.set(null);
           }}
         />
-      </If>
       </If>
     </>
   );

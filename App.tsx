@@ -12,7 +12,7 @@ import {
   refreshBooks,
   refreshModels,
   runReview,
-  saveNow,
+  manualSave,
   screen,
   settingsOpen,
   showWelcome,
@@ -65,7 +65,7 @@ Menu.setApplicationMenu([
   {
     label: "书稿",
     submenu: [
-      { label: "保存", shortcut: "mod+s", onSelect: () => { void saveNow().catch(() => {}); } },
+      { label: "保存", shortcut: "mod+s", onSelect: () => { void manualSave().catch(() => {}); } },
       { label: "采纳提案", shortcut: "mod+enter", onSelect: () => acceptProposal() },
       { type: "separator" },
       { label: "审阅当前章节", shortcut: "alt+mod+r", onSelect: () => { void runReview().catch(() => {}); } },

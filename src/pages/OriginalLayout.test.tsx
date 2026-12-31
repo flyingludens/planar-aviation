@@ -102,7 +102,7 @@ test("顶栏严格 6 控件且无禁用控件，不含返回/审稿/锐评/AI侧
     const buttons = collectButtons(app.accessibility("id:writeTitlebar"));
     // 两行头：第一行右上角只留历史侧栏图标按钮，第二行居中 调查板/随笔/润色/问答/查找。
     expect(buttons.length).toBe(10);
-    expect(buttons.map((b) => b.name)).toEqual(["展开历史侧栏", "调查板", "随笔", "对齐方式：左对齐", "文字大小：标准", "段落间距：标准", "描写层级：第1层", "润色", "问答", "查找"]);
+    expect(buttons.map((b) => b.name)).toEqual(["展开历史侧栏", "调查板", "随笔", "对齐方式：左对齐", "文字大小：标准", "段落间距：标准", "描写层级：显示层", "润色", "问答", "查找"]);
     expect(app.shows("id:writeSettingsOpen")).toBe(false);
     expect(app.shows("id:writeModelsOpen")).toBe(false);
     for (const b of buttons) expect(b.disabled).toBe(false);
@@ -132,7 +132,7 @@ test("顶栏严格 6 控件且无禁用控件，不含返回/审稿/锐评/AI侧
     const actionRow = app.layout("id:writeActionRow")!;
     expect(titleRow.y + titleRow.height).toBeLessThanOrEqual(actionRow.y + 1);
     expect(collectButtons(app.accessibility("id:writeTitleRow")!).map((b) => b.name)).toEqual(["展开历史侧栏"]);
-    expect(collectButtons(app.accessibility("id:writeActionRow")!).map((b) => b.name)).toEqual(["调查板", "随笔", "对齐方式：左对齐", "文字大小：标准", "段落间距：标准", "描写层级：第1层", "润色", "问答", "查找"]);
+    expect(collectButtons(app.accessibility("id:writeActionRow")!).map((b) => b.name)).toEqual(["调查板", "随笔", "对齐方式：左对齐", "文字大小：标准", "段落间距：标准", "描写层级：显示层", "润色", "问答", "查找"]);
     // 第二行五个功能按钮整组始终在主页面水平居中。
     const mainBox = app.layout("id:writeMainColumn")!;
     const groupBox = app.layout("id:writeActionGroup")!;
@@ -144,7 +144,7 @@ test("顶栏严格 6 控件且无禁用控件，不含返回/审稿/锐评/AI侧
     expect(app.layout("id:writeRailToggle")!.y).toBe(10);
     const collapsedButtons = collectButtons(app.accessibility("id:writeTitlebar"));
     expect(collapsedButtons.length).toBe(11);
-    expect(collapsedButtons.map((b) => b.name)).toEqual(["展开侧边栏", "展开历史侧栏", "调查板", "随笔", "对齐方式：左对齐", "文字大小：标准", "段落间距：标准", "描写层级：第1层", "润色", "问答", "查找"]);
+    expect(collapsedButtons.map((b) => b.name)).toEqual(["展开侧边栏", "展开历史侧栏", "调查板", "随笔", "对齐方式：左对齐", "文字大小：标准", "段落间距：标准", "描写层级：显示层", "润色", "问答", "查找"]);
     expect(collectButtons(app.accessibility("id:writeTitleRow")!).map((b) => b.name)).toEqual(["展开侧边栏", "展开历史侧栏"]);
     // 左侧栏折叠时：内容区顶部当前章标题仍可见，标题栏只显示上一级标题（第一卷），滚出视口后再补当前标题（见 HeaderLocation 测试）。
     await app.waitFor("id:writeBookTitle");
@@ -206,7 +206,7 @@ test("编辑器头部严格 4 控件顺序：查找、润色、问答（开时�
     await app.waitFor("id:writeActionRow");
     const buttons = collectButtons(app.accessibility("id:writeActionRow"));
     expect(buttons.length).toBe(9);
-    expect(buttons.map((b) => b.name)).toEqual(["调查板", "随笔", "对齐方式：左对齐", "文字大小：标准", "段落间距：标准", "描写层级：第1层", "润色", "问答", "查找"]);
+    expect(buttons.map((b) => b.name)).toEqual(["调查板", "随笔", "对齐方式：左对齐", "文字大小：标准", "段落间距：标准", "描写层级：显示层", "润色", "问答", "查找"]);
     expect(collectButtons(app.accessibility("id:writeTitleRow")!).map((b) => b.name)).toEqual(["展开历史侧栏"]);
     expect(app.shows("id:writeAnswerCount")).toBe(false);
     for (const b of buttons) expect(b.disabled).toBe(false);
@@ -232,7 +232,7 @@ test("编辑器头部严格 4 控件顺序：查找、润色、问答（开时�
     expect(app.texts("id:writeFindShortcut")).toContain("⌘F");
     await app.press("id:writeFindOpen");
     await app.waitFor("id:writeFindInput");
-    await app.waitUntil(() => app.layout("id:findCapsule")?.width === 232);
+    await app.waitUntil(() => app.layout("id:findCapsule")?.width === 236);
     expect(app.shows("id:writePolish")).toBe(true);
     expect(app.shows("id:writeChatOpen")).toBe(true);
     await app.type("id:writeFindInput", "雨");
@@ -299,10 +299,10 @@ test("目录抽屉：底部严格 9 行工具顺序（含设置）与禁用规�
 
     await app.waitFor("id:rail-start");
 
-    // 锚点跟随：上下文移至设置分页后，侧栏剩余 8 个工具按原顺序纵向排列且全部可点。
+    // 锚点跟随：侧栏新增「另存为」（位于保存与导出之间），剩余 9 个工具按原顺序纵向排列且全部可点。
     const toolIds = [
       "rail-start", "rail-shelf", "rail-open",
-      "rail-save", "rail-export", "rail-settings", "rail-update", "rail-about",
+      "rail-save", "rail-save-as", "rail-export", "rail-settings", "rail-update", "rail-about",
     ];
     let lastY = -1;
     for (const id of toolIds) {
@@ -359,7 +359,7 @@ test("目录抽屉：底部严格 9 行工具顺序（含设置）与禁用规�
     expect(app.texts()).not.toContain("planar aviation");
     expect(app.texts()).toContain("版本 " + APP_VERSION);
     expect(app.texts()).toContain("MIT + NO CLAUDE（MITNC-1.0）");
-    expect(app.texts()).toContain("© 2026 flyingludens");
+    expect(app.texts()).toContain("© " + new Date().getFullYear() + " flyingludens");
     expect(app.texts()).not.toContain("产品");
     expect(app.texts()).not.toContain("github.com/flyingludens/planar-aerial");
     expect(app.texts()).not.toContain("MIT");
@@ -415,7 +415,8 @@ test("状态栏与模型卡：只读保存时间不是按钮，模型按钮文�
     const statusButtons = collectButtons(app.accessibility("id:statusBar"));
     expect(statusButtons.length).toBe(1);
     expect(statusButtons[0].name).not.toContain("保存");
-    expect(app.texts()).toContain("未保存");
+    // 保存位现在明确标明上次保存的时间：磁盘已落盘的书打开后显示「上次保存 HH:MM:SS」。
+    expect(app.texts("id:statusSavedAt").join("").startsWith("上次保存 ")).toBe(true);
 
     await app.press("id:statusModelButton");
     await app.waitFor("id:statusModelCard");

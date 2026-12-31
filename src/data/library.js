@@ -1,7 +1,7 @@
 /**
  * Bookshelf, directories, book read/write, snapshots, and answers — domain functions over `store.js`.
  */
-import { basename, dirname, isAbsolute, join } from 'path'
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'path'
 import { homedir } from 'os'
 import {
   ANSWER_LIMIT,
@@ -21,7 +21,7 @@ import {
   writeSnapshot,
 } from './store.js'
 import {
-  createDirExclusive, listDir, modifiedTime, pathExists, readTextFile, sizeOf, writeFileAtomic,
+  copyDirContents, createDirExclusive, isDirectory, listDir, modifiedTime, pathExists, readTextFile, removePath, sizeOf, writeFileAtomic,
 } from './io.js'
 import { patchSettings } from './settings.js'
 import { createEmptyBook, normalizeBook } from './model.js'
@@ -206,6 +206,44 @@ export async function renameBook({ bookFolder, title }) {
   return { ...renamed, books: await listAllBooks(library), library }
 }
 
+/**
+ * 把一本书的整个磁盘文件夹复制到 destDir 下（另存为副本）。
+ * 目标同名时通过 createDirExclusive 原子占位自动取 <原名>-副本、-副本2，绝不覆盖已有目录；
+ * 复制中途失败只清理本次刚创建的目标目录，不留半成品。
+ */
+export async function saveBookFolderAs({ bookFolder, destDir }) {
+  const library = await currentLibrary()
+  const rawBook = String(bookFolder ?? '').trim()
+  const rawDest = String(destDir ?? '').trim()
+  if (rawBook === '' || basename(rawBook) !== rawBook) throw failError('找不到当前书的文件夹。')
+  if (rawDest === '' || !isAbsolute(rawDest)) throw failError('另存位置要写绝对路径。')
+  const sourceAbs = resolve(library, rawBook)
+  if (!await isDirectory(sourceAbs)) throw failError('当前书的文件夹在磁盘上不存在，请先保存后再试。')
+  const destAbs = resolve(rawDest)
+  if (!await isDirectory(destAbs)) throw failError('所选位置不存在。')
+  const relInside = relative(sourceAbs, destAbs)
+  if (relInside === '' || (!relInside.startsWith('..') && !isAbsolute(relInside))) {
+    throw failError('不能把整本书保存到它自己的文件夹里面，请另选一个位置。')
+  }
+  const baseName = basename(sourceAbs)
+  let targetAbs = ''
+  let claimed = false
+  for (let n = 0; n < 1000 && !claimed; n += 1) {
+    const candidateName = n === 0 ? baseName : `${baseName}-副本${n > 1 ? n : ''}`
+    targetAbs = join(destAbs, candidateName)
+    claimed = await createDirExclusive(targetAbs)
+  }
+  if (!claimed) throw failError('目标位置同名文件夹太多，请换一个位置。')
+  try {
+    await copyDirContents(sourceAbs, targetAbs)
+  } catch (failure) {
+    try { await removePath(targetAbs, { recursive: true, force: true }) } catch { /* 保留原始报错 */ }
+    throw failError(`写不了另存的文件夹：${String(failure?.message ?? failure)}`)
+  }
+  await record({ type: 'book.saveAs', folder: bookFolder })
+  return { path: targetAbs, folderName: basename(targetAbs) }
+}
+
 export async function loadBook({ bookFolder }) {
   const library = await currentLibrary()
   const r = await readBook(library, bookFolder)
@@ -222,7 +260,9 @@ export async function saveBook({ book, token, boardToken, bookFolder }) {
     throw failError('save requires a book object with a nodes array')
   }
   const startedAt = Date.now()
-  const written = await writeBook(library, normalizeBook(book), { expectedToken: token, folder: bookFolder, expectedBoardToken: boardToken })
+  // Pass the caller's raw book (not normalizeBook(book)): normalizing fills notes: [] when notes
+  // was omitted, which defeats writeBook's guard that preserves notes.json in that case.
+  const written = await writeBook(library, book, { expectedToken: token, folder: bookFolder, expectedBoardToken: boardToken })
   await record({ type: 'save', folder: bookFolder, title: book.title, ok: true, ms: Date.now() - startedAt })
   return { ...written }
 }

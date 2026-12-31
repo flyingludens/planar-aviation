@@ -43,6 +43,10 @@ export interface TitlelessWindowProps {
   scroll?: boolean;
   flush?: boolean;
   titleDivider?: boolean;
+  /** 紧凑弹窗排布：52px 头高、16px 标题、20px 左右边距（缺省 false 保持原页面级窗口样式）。 */
+  compact?: boolean;
+  /** 所属父窗口 id（默认 "main"；从设置窗口打开的弹窗可传 "settings" 居中并保持在设置上方）。 */
+  parentId?: string;
   onClose: () => void;
   children?: JSX.Element;
 }
@@ -56,6 +60,7 @@ function WindowContent(props: {
   scroll: boolean;
   flush: boolean;
   titleDivider: boolean;
+  compact: boolean;
   onClose: () => void;
   children?: JSX.Element;
 }): JSX.Element {
@@ -74,10 +79,10 @@ function WindowContent(props: {
         testID={props.testID === undefined ? undefined : props.testID + "Header"}
         desktop={{ windowDrag: true }}
         style={{
-          height: 80,
-          minHeight: 80,
-          paddingLeft: 24,
-          paddingRight: 24,
+          height: props.compact ? 52 : 80,
+          minHeight: props.compact ? 52 : 80,
+          paddingLeft: props.compact ? 20 : 24,
+          paddingRight: props.compact ? 20 : 24,
           flexDirection: "row",
           alignItems: "center",
           gap: 8,
@@ -92,9 +97,9 @@ function WindowContent(props: {
             flex: 1,
             minWidth: 0,
             fontFamily: UI_FONT,
-            fontSize: PAGE_TITLE_FONT,
-            lineHeight: PAGE_TITLE_LH,
-            fontWeight: PAGE_TITLE_WEIGHT,
+            fontSize: props.compact ? 16 : PAGE_TITLE_FONT,
+            lineHeight: props.compact ? 22 : PAGE_TITLE_LH,
+            fontWeight: props.compact ? 600 : PAGE_TITLE_WEIGHT,
             color: INK_PRIMARY,
             numberOfLines: 1,
           }}
@@ -118,10 +123,10 @@ function WindowContent(props: {
           minWidth: 0,
           flexDirection: "column",
           overflow: "hidden",
-          paddingLeft: props.flush ? 0 : 24,
-          paddingRight: props.flush ? 0 : 24,
-          paddingTop: props.flush ? 0 : SPACE_4,
-          paddingBottom: props.flush ? 0 : 24,
+          paddingLeft: props.flush ? 0 : (props.compact ? 20 : 24),
+          paddingRight: props.flush ? 0 : (props.compact ? 20 : 24),
+          paddingTop: props.flush ? 0 : (props.compact ? 8 : SPACE_4),
+          paddingBottom: props.flush ? 0 : (props.compact ? 18 : 24),
         }}
       >
         {props.scroll
@@ -170,6 +175,7 @@ export function TitlelessWindow(props: TitlelessWindowProps): JSX.Element {
           scroll={untracked(() => props.scroll !== false)}
           flush={untracked(() => props.flush === true)}
           titleDivider={untracked(() => props.titleDivider === true)}
+          compact={untracked(() => props.compact === true)}
           onClose={() => props.onClose()}
         >
           {untracked(() => props.children)}
@@ -184,11 +190,11 @@ export function TitlelessWindow(props: TitlelessWindowProps): JSX.Element {
           height: untracked(() => props.height ?? 480),
         },
         minSize: {
-          width: untracked(() => props.minWidth ?? 420),
-          height: untracked(() => props.minHeight ?? 280),
+          width: untracked(() => props.minWidth ?? (props.compact === true ? (props.width ?? 360) : 420)),
+          height: untracked(() => props.minHeight ?? (props.compact === true ? 120 : 280)),
         },
         defaultPosition: "parentCenter",
-        parent: "main",
+        parent: untracked(() => props.parentId ?? "main"),
         closeOnEscape: false,
       },
     );
@@ -203,9 +209,10 @@ export function TitlelessWindow(props: TitlelessWindowProps): JSX.Element {
   effect(() => {
     const h = props.height;
     if (h === undefined || h <= 0) return;
+    const w = props.width;
     const current = ref;
     if (current !== null) {
-      try { current.setBounds({ size: { height: h }, animated: false }); } catch { /* 窗口关闭中忽略 */ }
+      try { current.setBounds({ size: w !== undefined && w > 0 ? { width: w, height: h } : { height: h }, animated: false }); } catch { /* 窗口关闭中忽略 */ }
     }
   });
   return <></>;

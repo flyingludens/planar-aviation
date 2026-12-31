@@ -4,10 +4,11 @@
  * 状态全部收在这里，signal 不导出，只导出读取与修改函数：页面读信号、调动作，不直接碰
  * 数据层，也不写别的页面的状态。数据层在进程内，动作就是一次领域函数调用加一次信号更新。
  */
-import { Storage, setColorScheme, signal } from "nsh";
+import { setColorScheme, signal } from "nsh";
 import { Window } from "nsh/desktop";
 import { animateThemeChange } from "./theme-motion";
 import * as libraryData from "./data/library.js";
+import * as pdfExportData from "./data/pdf-export.js";
 import * as writingData from "./data/writing.js";
 import * as modelSettingsData from "./data/model-settings.js";
 import * as contextCopiesData from "./data/context-copies.js";
@@ -31,12 +32,13 @@ import {
 } from "../domain/detail-layers.js";
 import { normalizeCodeFormat } from "../domain/document-renderers.js";
 import { composeBaseCodeSourcePieces, composeContainerLayerPieces, parseMarkdownHeadingSections, reconcileCodeLayerEdit } from "../domain/code-layer-model.js";
-import { parseCodeTypography } from "../domain/code-style.js";
+import { joinNodeTextBody, parseCodeTypography, splitNodeTextBody } from "../domain/code-style.js";
 import { planLayerPlainEdit } from "../domain/layer-rich-blocks.js";
 import { newId } from "../domain/ids.js";
 import { createEntity, emptyBoard, patchEntity, removeEntity } from "../domain/board.js";
 import { hashText } from "../domain/hash.js";
-import { safeFileSegmentOf } from "./data/store.js";
+import { renderMarkdown, safeFileSegmentOf } from "./data/store.js";
+import { PREF_KEYS, readPref, readPrefJson, removePref, writePref } from "./preferences-store";
 import { normalizeBoardViewport, type BoardViewport } from "./components/board/board-layout";
 import { applyUiPalette, type UiPaletteMode } from "./components/ui-tokens";
 
@@ -66,6 +68,8 @@ export interface BookSummary {
 export interface Notice {
   text: string;
   tone: NoticeTone;
+  /** 通知归属窗口：只在对应窗口渲染，避免设置窗的提示弹到主窗口。 */
+  surface?: "main" | "settings";
 }
 
 export interface PickerRequest {
@@ -75,8 +79,6 @@ export interface PickerRequest {
   resolve: (path: string | null) => void;
 }
 
-const STORAGE_WELCOME_SEEN = "dsh.storywriting.welcomeSeen";
-const STORAGE_LAST_BOOK = "dsh.storywriting.lastBook";
 
 export interface ChatState {
   open: boolean;
@@ -130,7 +132,7 @@ const settingsSectionSignal = signal<SettingsSection>("general");
 const panelTabSignal = signal<string>("relations");
 const saveAsSignal = signal<{ markdown: string; name: string } | null>(null);
 const pickerSignal = signal<PickerRequest | null>(null);
-const noticeSignal = signal<Notice>({ text: "", tone: "info" });
+const noticeSignal = signal<Notice>({ text: "", tone: "info", surface: "main" });
 const roleModelsSignal = signal<any | null>(null);
 const catalogSignal = signal<any[]>([]);
 const chatEffortsSignal = signal<any[]>([]);
@@ -140,6 +142,7 @@ const overridesSignal = signal<any>({});
 const inheritedSignal = signal<any>(null);
 const modelsFileSignal = signal<string>("");
 const proposalSignal = signal<any | null>(null);
+const proposalStreamTextSignal = signal<string>("");
 /** 编辑器最近一次报告的选区（UTF-16 偏移）。点按钮会让编辑器失焦，所以只保留最后一次报告。 */
 const editorSelectionSignal = signal<{ start: number; end: number }>({ start: 0, end: 0 });
 /** 编辑器是否报告过选区。没有报告过时，续写从章尾开始，不把默认的 0 当成“光标在开头”。 */
@@ -176,6 +179,8 @@ const detailPendingAnchorSignal = signal<{ nodeId: string; parentId: string; anc
 let detailAiRequestSeq = 0;
 const aiErrorSignal = signal<string>("");
 const aiBusySignal = signal<boolean>(false);
+const polishRunningSignal = signal<boolean>(false);
+let polishAbortController: AbortController | null = null;
 const scanSignal = signal<any | null>(null);
 const chatSignal = signal<ChatState>({ open: false, draft: "", question: "", reply: "", busy: false, history: [], truncated: false });
 const answersSignal = signal<any[]>([]);
@@ -200,22 +205,25 @@ const boardProposalSignal = signal<any | null>(null);
 const boardDecisionsSignal = signal<Record<number, string>>({});
 const boardBusySignal = signal<boolean>(false);
 const unsavedChangesSignal = signal<boolean>(false);
+const saveConflictSignal = signal<{ folder: string; message: string } | null>(null);
+let saveConflictBackingUp = false;
+let chatAbortController: AbortController | null = null;
 
 let autoTimer: number | undefined;
 let dirty = false;
 let noticeTimer: number | undefined;
 let saveInFlight: Promise<any> | null = null;
 
-void Storage.getItem(STORAGE_WELCOME_SEEN).then((value) => {
+void readPref(PREF_KEYS.welcomeSeen).then((value) => {
   if (value === "1" || lastBookKeySignal() !== "") welcomeSeenSignal.set(true);
-}).catch(() => {});
+});
 
-void Storage.getItem(STORAGE_LAST_BOOK).then((value) => {
+void readPref(PREF_KEYS.lastBook).then((value) => {
   if (value !== null && value !== "") {
     lastBookKeySignal.set(value);
     welcomeSeenSignal.set(true);
   }
-}).catch(() => {});
+});
 
 // ---- 读 ----------------------------------------------------------------
 
@@ -406,12 +414,12 @@ function chapterOf(): any | undefined {
   return chapters.find((c: any) => c.id === id) ?? chapters[0];
 }
 
-export function notify(text: string, tone: NoticeTone = "info"): void {
-  noticeSignal.set({ text: String(text ?? ""), tone });
+export function notify(text: string, tone: NoticeTone = "info", surface: "main" | "settings" = "main"): void {
+  noticeSignal.set({ text: String(text ?? ""), tone, surface });
   if (noticeTimer !== undefined) clearTimeout(noticeTimer);
   noticeTimer = setTimeout(() => {
     noticeTimer = undefined;
-    noticeSignal.set({ text: "", tone: "info" });
+    noticeSignal.set({ text: "", tone: "info", surface: "main" });
   }, 4000);
 }
 
@@ -466,7 +474,7 @@ export async function deleteBook(folder: string, removeFiles: boolean): Promise<
   await libraryData.deleteBook({ bookFolder: folder, removeFiles: removeFiles });
   if (removingCurrent) {
     lastBookKeySignal.set("");
-    void Storage.removeItem(STORAGE_LAST_BOOK).catch(() => {});
+    removePref(PREF_KEYS.lastBook);
     screenSignal.set("shelf");
   }
   await refreshBooks();
@@ -485,7 +493,7 @@ export async function renameBook(folder: string, title: string): Promise<any> {
   const nextFolder = folder === currentFolderSignal() && typeof renamedBook?.folder === "string" ? renamedBook.folder : folder;
   if (lastBookKeySignal() === folder) {
     lastBookKeySignal.set(nextFolder);
-    void Storage.setItem(STORAGE_LAST_BOOK, nextFolder).catch(() => {});
+    writePref(PREF_KEYS.lastBook, nextFolder);
   }
   return renamedBook;
 }
@@ -528,6 +536,9 @@ function resetBookState(): void {
     autoTimer = undefined;
   }
   dirty = false;
+  saveConflictSignal.set(null);
+  chatAbortController?.abort();
+  chatAbortController = null;
   bookSignal.set(null);
   bookTokenSignal.set("");
   boardTokenSignal.set("");
@@ -536,6 +547,7 @@ function resetBookState(): void {
   selectedNodeIdSignal.set("");
   chapterIdSignal.set("");
   proposalSignal.set(null);
+  proposalStreamTextSignal.set("");
   boardProposalSignal.set(null);
   aiErrorSignal.set("");
   aiBusySignal.set(false);
@@ -577,7 +589,7 @@ export async function openBook(folder: string): Promise<void> {
     bookTokenSignal.set(typeof bookRecord.token === "string" ? bookRecord.token : "");
     boardTokenSignal.set(typeof bookRecord.boardToken === "string" ? bookRecord.boardToken : "");
     currentFolderSignal.set(folder);
-    savedAtSignal.set(0);
+    savedAtSignal.set(Number.isFinite(bookRecord.savedAt) ? Number(bookRecord.savedAt) : 0);
     const first = Array.isArray(loaded?.chapters) ? loaded.chapters[0] : undefined;
     const firstId = first === undefined ? "" : String(first.id ?? "");
     selectedNodeIdSignal.set("");
@@ -586,7 +598,7 @@ export async function openBook(folder: string): Promise<void> {
     startOpenSignal.set(false);
     modelCardOpenSignal.set(false);
     lastBookKeySignal.set(folder);
-    void Storage.setItem(STORAGE_LAST_BOOK, folder).catch(() => {});
+    writePref(PREF_KEYS.lastBook, folder);
     void refreshModels().catch(() => {});
     void loadAnswers(folder).catch(() => {});
     void loadProposals().catch(() => {});
@@ -601,7 +613,17 @@ export async function openBook(folder: string): Promise<void> {
 export function closeBook(): void {
   const current = bookSignal();
   const folder = currentFolderSignal();
-  if (current !== null && folder !== "") void saveNow();
+  // 先等落盘完成再清空内存，避免保存中途失败后 catch 把已关闭的书重新标脏；
+  // 期间若用户已经打开别的书，则不覆盖新状态。
+  if (current !== null && folder !== "") {
+    void saveNow().catch(() => {}).finally(() => {
+      if (currentFolderSignal() !== folder || bookSignal() === null) return;
+      resetBookState();
+      screenSignal.set("shelf");
+      void refreshBooks().catch(() => {});
+    });
+    return;
+  }
   resetBookState();
   screenSignal.set("shelf");
   void refreshBooks().catch(() => {});
@@ -642,7 +664,7 @@ export function closeStart(): void {
 
 export function markWelcomeSeen(): void {
   welcomeSeenSignal.set(true);
-  void Storage.setItem(STORAGE_WELCOME_SEEN, "1").catch(() => {});
+  writePref(PREF_KEYS.welcomeSeen, "1");
 }
 
 export function openRail(): void {
@@ -686,10 +708,11 @@ async function reloadBook(): Promise<void> {
   dirty = false;
   unsavedChangesSignal.set(false);
   saveErrorSignal.set("");
+  saveConflictSignal.set(null);
 }
 
 function armAutoSave(): void {
-  if (autoTimer !== undefined) return;
+  if (autoTimer !== undefined || saveConflictSignal() !== null) return;
   autoTimer = setTimeout(() => {
     autoTimer = undefined;
     if (dirty) void saveNow();
@@ -721,7 +744,6 @@ export function selectNode(id: string): void {
   contentTitleVisibleSignal.set(true);
   displayFontSizeOverrideSignal.set(null);
   displayLineHeightOverrideSignal.set(null);
-  activeDetailDepthSignal.set(ROOT_LAYER_DEPTH);
   detailPendingAnchorSignal.set(null);
   const current = bookSignal();
   const chapters = Array.isArray(current?.chapters) ? current.chapters : [];
@@ -788,14 +810,7 @@ export function activeDetailDepth(): number {
 }
 
 export function maxWorkspaceDetailDepth(): number {
-  const current = bookSignal();
-  if (current === null) return ROOT_LAYER_DEPTH;
-  let max = ROOT_LAYER_DEPTH;
-  for (const id of workspaceNodeIdsInOrder()) {
-    const n = findNode(current.nodes, id);
-    if (n !== undefined) max = Math.max(max, maxLayerDepth(n.detailLayers));
-  }
-  return max;
+  return ROOT_LAYER_DEPTH; // 层数固定两层：显示层（正文源）与编码层，不再有可新增的第 N 层
 }
 
 export function detailPendingAnchor(): { nodeId: string; parentId: string; anchorStart: number; anchorEnd: number; text: string } | null {
@@ -850,7 +865,7 @@ export function setActiveDetailDepth(depth: number): void {
   const max = maxWorkspaceDetailDepth();
   const next = Math.max(ROOT_LAYER_DEPTH, Math.min(max, Math.trunc(Number(depth)) || ROOT_LAYER_DEPTH));
   codeLayerOpenSignal.set(false);
-  activeDetailDepthSignal.set(next);
+  activeDetailDepthSignal.set(ROOT_LAYER_DEPTH); // 任何数字层请求都收敛到唯一的显示层
   contentTitleVisibleSignal.set(true);
   displayFontSizeOverrideSignal.set(null);
   displayLineHeightOverrideSignal.set(null);
@@ -924,7 +939,8 @@ export function workspaceLayerPieces(): any[] {
   const ws = workspaceNode();
   const current = bookSignal();
   if (ws === undefined || current === null) return [];
-  return composeContainerLayerPieces(ws, (id: string) => findNode(current.nodes, id), activeDetailDepthSignal(), true, nodeTreeHeadingDepth);
+  // 固定取正文源深度（第 1 层）：composeDetailPieces 在此深度只产出 node.text 切片，不用旧 detailLayers 覆盖正文
+  return composeContainerLayerPieces(ws, (id: string) => findNode(current.nodes, id), ROOT_LAYER_DEPTH, true, nodeTreeHeadingDepth);
 }
 
 /** 数字层富文本一次输入的局部回写：字段段写回字段 text，底稿段局部改 node.text 并平移其余锚点，绝不整段截断覆盖。 */
@@ -976,6 +992,23 @@ export function applyLayerRichPlainEdit(locatedSegs: any[], prevPlain: string, n
   }
   commitNodes(nodes, false);
   return { applied: true, opsCount: plan.ops.length };
+}
+
+/** 显示层当前编辑的纯正文（不含标题行、不含 frontmatter 格式参数块）。 */
+export function displayBodyPlainText(): string {
+  const ws = workspaceNode();
+  if (ws === undefined) return "";
+  return splitNodeTextBody(String(ws.text ?? "")).body;
+}
+
+/** 显示层输入 1:1 写回正文：编辑器纯文本即正文 body（回车即 \n、空行即 \n\n），格式参数块原样保留。 */
+export function applyDisplayPlainBodyEdit(nowBody: string): void {
+  const ws = workspaceNode();
+  if (ws === undefined) return;
+  const raw = String(ws.text ?? "");
+  const fm = splitNodeTextBody(raw).frontmatter;
+  const nextText = joinNodeTextBody(fm, String(nowBody ?? ""));
+  if (nextText !== raw) updateNodeText(String(ws.id), nextText);
 }
 
 export function codeLayerSourceText(): string {
@@ -1315,12 +1348,14 @@ export function updateMosaic(mosaic: any): void {
 }
 
 /** 落盘串行化：同一时刻只跑一趟写盘，期间的新编辑由后续循环接着写；.finally 保证异步清理状态。 */
-async function runSaveQueue(): Promise<any> {
+async function runSaveQueue(force = false): Promise<any> {
   let last: any = null;
   let failedOnce = false;
+  let needsForcedPass = force;
   savingSignal.set(true);
   try {
-    while (dirty) {
+    while ((dirty || needsForcedPass) && saveConflictSignal() === null) {
+      needsForcedPass = false;
       const current = bookSignal();
       if (current === null) {
         dirty = false;
@@ -1340,6 +1375,9 @@ async function runSaveQueue(): Promise<any> {
       savedAtSignal.set(Number.isFinite(savedResult.savedAt) ? Number(savedResult.savedAt) : Date.now());
       lastErrorSignal.set("");
       saveErrorSignal.set("");
+      if (savedResult.boardStale === true) {
+        notify("正文已保存；关系画布在别处有更新，未覆盖画布并已同步为画布最新状态", "info");
+      }
       if (!dirty && savedResult.book !== undefined && bookSignal() === current) {
         bookSignal.set(savedResult.book);
       }
@@ -1347,9 +1385,15 @@ async function runSaveQueue(): Promise<any> {
     return last ?? { savedAt: savedAtSignal(), unchanged: true };
   } catch (failure) {
     failedOnce = true;
-    dirty = true;
-    unsavedChangesSignal.set(true);
+    const stillOpen = bookSignal() !== null && currentFolderSignal() !== "";
+    if (stillOpen) {
+      dirty = true;
+      unsavedChangesSignal.set(true);
+    }
     saveErrorSignal.set(errorText(failure));
+    if (String((failure as any)?.code ?? "") === "STALE_BOOK" && stillOpen) {
+      void enterSaveConflict(errorText(failure));
+    }
     return null;
   } finally {
     savingSignal.set(false);
@@ -1357,16 +1401,19 @@ async function runSaveQueue(): Promise<any> {
   }
 }
 
-export function saveNow(): Promise<any> {
+export function saveNow(force = false): Promise<any> {
   if (autoTimer !== undefined) {
     clearTimeout(autoTimer);
     autoTimer = undefined;
   }
-  if (saveInFlight !== null) return saveInFlight;
-  const task = runSaveQueue().then(
+  if (saveInFlight !== null) {
+    if (force) return saveInFlight.then(() => saveNow(true));
+    return saveInFlight;
+  }
+  const task = runSaveQueue(force).then(
     (result) => {
       saveInFlight = null;
-      if (bookSignal() !== null && dirty && lastErrorSignal() === "" && saveErrorSignal() === "") void saveNow();
+      if (bookSignal() !== null && dirty && saveConflictSignal() === null && lastErrorSignal() === "" && saveErrorSignal() === "") void saveNow();
       return result;
     },
     (error) => {
@@ -1376,6 +1423,64 @@ export function saveNow(): Promise<any> {
   );
   saveInFlight = task;
   return task;
+}
+
+export const saveConflict = (): { folder: string; message: string } | null => saveConflictSignal();
+
+/** 所有手动保存入口共用：强制落一轮；成功才报「已保存」，失败明确报错，不再假报成功。 */
+export async function manualSave(): Promise<any> {
+  const result = await saveNow(true);
+  if (result !== null && saveConflictSignal() === null && saveErrorSignal() === "") {
+    notify("已保存", "info");
+  } else if (result === null && saveConflictSignal() === null) {
+    notify(saveErrorSignal() !== "" ? `保存失败：${saveErrorSignal()}` : "保存失败", "error");
+  }
+  return result;
+}
+
+async function enterSaveConflict(message: string): Promise<void> {
+  const folder = currentFolderSignal();
+  if (folder === "" || saveConflictSignal() !== null) return;
+  saveConflictSignal.set({ folder, message });
+  // 冲突一旦发生就先备份一次当前磁盘版本到快照，无论用户随后选覆盖还是载入磁盘都有底可回。
+  if (!saveConflictBackingUp) {
+    saveConflictBackingUp = true;
+    try {
+      await libraryData.createSnapshot({ bookFolder: folder, label: "冲突时磁盘版本备份" });
+    } catch {
+      // 备份失败不阻断用户选择，确认覆盖时还会再备一次。
+    } finally {
+      saveConflictBackingUp = false;
+    }
+  }
+}
+
+/** 冲突弹窗「保留我的修改」：以刚读到的磁盘 token 重新写入当前内存稿（覆盖前再确保备份磁盘版）。 */
+export async function resolveSaveConflictKeepMine(): Promise<void> {
+  const conflict = saveConflictSignal();
+  const folder = currentFolderSignal();
+  if (conflict === null || folder === "" || folder !== conflict.folder) return;
+  try {
+    await libraryData.createSnapshot({ bookFolder: folder, label: "覆盖前磁盘备份" });
+    const fresh = await libraryData.loadBook({ bookFolder: folder });
+    bookTokenSignal.set(typeof fresh.token === "string" ? fresh.token : bookTokenSignal());
+    if (typeof fresh.boardToken === "string") boardTokenSignal.set(fresh.boardToken);
+    saveConflictSignal.set(null);
+    saveErrorSignal.set("");
+    dirty = true;
+    unsavedChangesSignal.set(true);
+    await saveNow(true);
+  } catch (failure) {
+    notify("覆盖保存失败：" + errorText(failure), "error");
+  }
+}
+
+/** 冲突弹窗「载入磁盘版本」：放弃本地未落盘改动，以磁盘当前版本重新载入。 */
+export async function resolveSaveConflictLoadDisk(): Promise<void> {
+  if (saveConflictSignal() === null) return;
+  saveConflictSignal.set(null);
+  await reloadBook();
+  notify("已载入磁盘上的最新版本", "info");
 }
 
 // ---- 面板与偏好 --------------------------------------------------------
@@ -1501,7 +1606,7 @@ export function setPanelTab(tab: string): void {
 export function setAutoSaveMs(ms: number): void {
   const next = Number.isFinite(ms) && ms >= 0 ? Math.round(ms) : 5 * 60 * 1000;
   autoSaveMsSignal.set(next);
-  void Storage.setItem("planar.autoSaveMs", String(next)).catch(() => {});
+  writePref(PREF_KEYS.autoSaveMs, String(next));
   if (autoTimer !== undefined) {
     clearTimeout(autoTimer);
     autoTimer = undefined;
@@ -1511,17 +1616,17 @@ export function setAutoSaveMs(ms: number): void {
 
 export function setCardStyle(style: string): void {
   cardStyleSignal.set(style === "game" ? "game" : "print");
-  void Storage.setItem("planar.cardStyle", cardStyleSignal()).catch(() => {});
+  writePref(PREF_KEYS.cardStyle, cardStyleSignal());
 }
 
-void Storage.getItem("planar.autoSaveMs").then((raw) => {
+void readPref(PREF_KEYS.autoSaveMs).then((raw) => {
   if (raw === null || raw.trim() === "") return;
   const value = Number(raw);
   if (Number.isFinite(value) && value >= 0) autoSaveMsSignal.set(Math.round(value));
-}).catch(() => {});
-void Storage.getItem("planar.cardStyle").then((raw) => {
+});
+void readPref(PREF_KEYS.cardStyle).then((raw) => {
   if (raw === "game" || raw === "print") cardStyleSignal.set(raw);
-}).catch(() => {});
+});
 
 // ---- 模型 --------------------------------------------------------------
 
@@ -1570,7 +1675,7 @@ export async function loadModelsPage(): Promise<void> {
     providersSignal.set(Array.isArray(list.providers) ? list.providers : []);
     await refreshModels();
   } catch (failure) {
-    notify(errorText(failure), "error");
+    notify(errorText(failure), "error", "settings");
     throw storeFailure(failure, "LOAD_MODELS_PAGE_FAILED");
   }
 }
@@ -1579,10 +1684,10 @@ export async function setModel(role: string, selection: any): Promise<boolean> {
   try {
     await modelSettingsData.setRoleModel({ role: role, selection: selection });
     await loadModelsPage();
-    notify("已生效", "info");
+    notify("已生效", "info", "settings");
     return true;
   } catch (failure) {
-    notify(errorText(failure), "error");
+    notify(errorText(failure), "error", "settings");
     throw storeFailure(failure, "SET_MODEL_FAILED");
   }
 }
@@ -1593,7 +1698,7 @@ export async function setImage(image: any): Promise<boolean> {
     await loadModelsPage();
     return true;
   } catch (failure) {
-    notify(errorText(failure), "error");
+    notify(errorText(failure), "error", "settings");
     throw storeFailure(failure, "SET_IMAGE_FAILED");
   }
 }
@@ -1617,7 +1722,7 @@ export async function setProviderModelEnabled(providerId: string, modelId: strin
     await loadModelsPage();
     return true;
   } catch (failure) {
-    notify(errorText(failure), "error");
+    notify(errorText(failure), "error", "settings");
     throw storeFailure(failure, "SET_PROVIDER_MODEL_FAILED");
   }
 }
@@ -1628,7 +1733,7 @@ export async function deleteProvider(id: string): Promise<boolean> {
     await loadModelsPage();
     return true;
   } catch (failure) {
-    notify(errorText(failure), "error");
+    notify(errorText(failure), "error", "settings");
     throw storeFailure(failure, "DELETE_PROVIDER_FAILED");
   }
 }
@@ -1781,8 +1886,13 @@ async function askSelectionWith(
   clearScan();
   chatSignal.update((c) => ({ ...c, open: false }));
   aiErrorSignal.set("");
+  polishAbortController?.abort();
+  const ctrl = new AbortController();
+  polishAbortController = ctrl;
+  polishRunningSignal.set(true);
   aiBusySignal.set(true);
   proposalSignal.set(null);
+  proposalStreamTextSignal.set("");
   aiNoteSignal.set(instruction.trim());
   setDockOpen(true);
   try {
@@ -1798,7 +1908,12 @@ async function askSelectionWith(
       role: undefined,
       before,
       after,
+      signal: ctrl.signal,
+      onDelta: (partial: string) => {
+        if (!ctrl.signal.aborted) proposalStreamTextSignal.set(previewStreamText(partial));
+      },
     });
+    if (ctrl.signal.aborted) return;
     const proposed = String(rewriteResult?.suggestion?.proposedText ?? "").trim();
     if (proposed === "") {
       aiErrorSignal.set("这一段没有可改的内容。");
@@ -1816,11 +1931,45 @@ async function askSelectionWith(
       context: current,
     });
   } catch (failure) {
+    if (ctrl.signal.aborted || (failure as any)?.name === "AbortError") return;
     aiErrorSignal.set(errorText(failure));
   } finally {
-    aiBusySignal.set(false);
-    aiNoteSignal.set("");
+    if (polishAbortController === ctrl) {
+      polishAbortController = null;
+      proposalStreamTextSignal.set("");
+      polishRunningSignal.set(false);
+      aiBusySignal.set(false);
+      aiNoteSignal.set("");
+      if (ctrl.signal.aborted && proposalSignal() === null && scan() === null) setDockOpen(false);
+    }
   }
+}
+
+export function polishRunning(): boolean {
+  return polishRunningSignal();
+}
+
+/** 生成过程中累积的预览文本：只用于实时预览展示，正式提案仍在生成成功后一次性落定。 */
+export function proposalStreamText(): string {
+  return proposalStreamTextSignal();
+}
+
+function previewStreamText(raw: string): string {
+  return String(raw ?? "")
+    .replace(/```[\s\S]*$/, "")
+    .replace(/^(改写|修改后|建议|续写|继续|接着写)[：:]\s*/, "")
+    .replace(/^\s+/, "");
+}
+
+export function stopPolish(): void {
+  polishAbortController?.abort();
+}
+
+/** 供所有 Escape 处理器开头调用：润色进行中则中断并吞掉本次按键，保证不受同键绑定注册先后影响。 */
+export function stopPolishIfRunning(): boolean {
+  if (!polishRunningSignal()) return false;
+  stopPolish();
+  return true;
 }
 
 export async function askSelection(instruction: string): Promise<void> {
@@ -1844,8 +1993,13 @@ async function askContinueAt(chapterId: string, snapshotText: string, at: number
   clearScan();
   chatSignal.update((c) => ({ ...c, open: false }));
   aiErrorSignal.set("");
+  polishAbortController?.abort();
+  const ctrl = new AbortController();
+  polishAbortController = ctrl;
+  polishRunningSignal.set(true);
   aiBusySignal.set(true);
   proposalSignal.set(null);
+  proposalStreamTextSignal.set("");
   aiNoteSignal.set("");
   setDockOpen(true);
   try {
@@ -1856,7 +2010,12 @@ async function askContinueAt(chapterId: string, snapshotText: string, at: number
       before,
       after,
       role: undefined,
+      signal: ctrl.signal,
+      onDelta: (partial: string) => {
+        if (!ctrl.signal.aborted) proposalStreamTextSignal.set(previewStreamText(partial));
+      },
     });
+    if (ctrl.signal.aborted) return;
     const next = String(continuationResult.continuation ?? "");
     if (next === "") {
       aiErrorSignal.set("这一段没有可续写的内容。");
@@ -1873,10 +2032,17 @@ async function askContinueAt(chapterId: string, snapshotText: string, at: number
       chapterTextAtAsk: text,
     });
   } catch (failure) {
+    if (ctrl.signal.aborted || (failure as any)?.name === "AbortError") return;
     aiErrorSignal.set(errorText(failure));
   } finally {
-    aiBusySignal.set(false);
-    aiNoteSignal.set("");
+    if (polishAbortController === ctrl) {
+      polishAbortController = null;
+      proposalStreamTextSignal.set("");
+      polishRunningSignal.set(false);
+      aiBusySignal.set(false);
+      aiNoteSignal.set("");
+      if (ctrl.signal.aborted && proposalSignal() === null && scan() === null) setDockOpen(false);
+    }
   }
 }
 
@@ -1934,8 +2100,12 @@ async function askChatWith(question: string, selectionText: string, context: Edi
   if (chapter === undefined) return false;
   clearScan();
   aiErrorSignal.set("");
+  chatAbortController?.abort();
+  const chatCtrl = new AbortController();
+  chatAbortController = chatCtrl;
   chatSignal.update((c) => ({ ...c, open: false, question: text, busy: true, reply: "" }));
   proposalSignal.set(null);
+  proposalStreamTextSignal.set("");
   // 选中一段文字后从底部会话框提问，是对该选区的改写指令，走 chat 角色的改写路由并产出 diff 提案。
   if (selectionText.trim() !== "") {
     try {
@@ -1947,7 +2117,15 @@ async function askChatWith(question: string, selectionText: string, context: Edi
         role: "chat",
         before: context.before.slice(-400),
         after: context.after.slice(0, 200),
+        signal: chatCtrl.signal,
+        onDelta: (partial: string) => {
+          if (!chatCtrl.signal.aborted) proposalStreamTextSignal.set(previewStreamText(partial));
+        },
       });
+      if (chatCtrl.signal.aborted) {
+        chatSignal.update((c) => ({ ...c, busy: false }));
+        return false;
+      }
       const proposed = String(rewriteResult?.suggestion?.proposedText ?? "").trim();
       chatSignal.update((c) => ({ ...c, busy: false, reply: "" }));
       if (proposed === "") {
@@ -1970,8 +2148,14 @@ async function askChatWith(question: string, selectionText: string, context: Edi
       return true;
     } catch (failure) {
       chatSignal.update((c) => ({ ...c, busy: false }));
+      if (chatCtrl.signal.aborted || (failure as any)?.name === "AbortError") return false;
       aiErrorSignal.set(errorText(failure));
       return false;
+    } finally {
+      if (chatAbortController === chatCtrl) {
+        chatAbortController = null;
+        proposalStreamTextSignal.set("");
+      }
     }
   }
   const history = Array.isArray(chatSignal().history) ? chatSignal().history : [];
@@ -1984,7 +2168,17 @@ async function askChatWith(question: string, selectionText: string, context: Edi
       before: context.before,
       after: context.after,
       selection: "",
+      signal: chatCtrl.signal,
+      onDelta: (partial: string) => {
+        if (chatCtrl.signal.aborted) return;
+        proposalStreamTextSignal.set(previewStreamText(partial));
+        chatSignal.update((c) => ({ ...c, reply: partial }));
+      },
     });
+    if (chatCtrl.signal.aborted) {
+      chatSignal.update((c) => ({ ...c, busy: false }));
+      return false;
+    }
     const reply = String(discussion.reply ?? "").trim();
     chatSignal.update((c) => ({
       ...c,
@@ -2028,9 +2222,15 @@ async function askChatWith(question: string, selectionText: string, context: Edi
     return true;
   } catch (failure) {
     chatSignal.update((c) => ({ ...c, busy: false, open: true }));
+    if (chatCtrl.signal.aborted || (failure as any)?.name === "AbortError") return false;
     aiErrorSignal.set(errorText(failure));
     setDockOpen(true);
     return false;
+  } finally {
+    if (chatAbortController === chatCtrl) {
+      chatAbortController = null;
+      proposalStreamTextSignal.set("");
+    }
   }
 }
 
@@ -2589,7 +2789,7 @@ export async function loadSnapshots(): Promise<void> {
 export async function saveSnapshot(label: string): Promise<{ ok: boolean; error?: string }> {
   try {
     const saved = await saveNow();
-    if (saved === null) throw new Error(lastErrorSignal() || "保存失败");
+    if (saved === null) throw new Error(saveErrorSignal() || lastErrorSignal() || "保存失败");
     await libraryData.createSnapshot({ bookFolder: currentFolderSignal(), label: label });
     await reloadBook();
     await loadSnapshots();
@@ -2617,14 +2817,15 @@ export async function restoreSnapshot(id: string): Promise<{ ok: boolean; error?
 
 export async function prepareExport(): Promise<{ ok: boolean; message?: string }> {
   try {
-    // 与原版 core.js:765 onExport 一致：直接读合并稿（磁盘已保存内容），不偷偷改写 manuscript.md；空正文只发提示不弹窗。
-    const leaves = flattenLeaves(bookSignal()?.nodes ?? []);
-    if (!leaves.some((node: any) => String(node.text ?? "").trim() !== "")) {
+    // 正文唯一真源是内存 nodes：导出直接用当前屏幕上的正文现算 Markdown（含尚未到自动保存时间的新内容），
+    // 不再重读磁盘旧稿或依赖 manuscript.md 镜像。
+    const currentBook = bookSignal();
+    const leaves = flattenLeaves(currentBook?.nodes ?? []);
+    if (currentBook === null || !leaves.some((node: any) => String(node.text ?? "").trim() !== "")) {
       notify("这部作品还没有任何正文，没有可导出的内容。", "info");
       return { ok: false, message: "这部作品还没有任何正文，没有可导出的内容。" };
     }
-    const manuscript = await libraryData.getManuscript({ bookFolder: currentFolderSignal() });
-    const markdown = typeof manuscript?.markdown === "string" ? manuscript.markdown : "";
+    const markdown = renderMarkdown(currentBook);
     if (markdown.trim() === "") {
       notify("这部作品还没有任何正文，没有可导出的内容。", "info");
       return { ok: false, message: "这部作品还没有任何正文，没有可导出的内容。" };
@@ -2673,6 +2874,51 @@ export async function exportBook(dir: string, name: string): Promise<{ ok: boole
   } catch (failure) {
     notify(errorText(failure), "error");
     throw storeFailure(failure, "EXPORT_BOOK_FAILED");
+  }
+}
+
+export async function exportBookPdf(dir: string, name: string): Promise<{ ok: boolean; error?: string; fileName?: string }> {
+  const pendingExport = saveAsSignal();
+  if (pendingExport === null) return { ok: false, error: "还没有可导出的内容。" };
+  try {
+    const written = await pdfExportData.exportPdf({ dir: dir, name: name, text: pendingExport.markdown });
+    saveAsSignal.set(null);
+    const fileName = String(written?.fileName ?? name);
+    notify(`已导出 ${fileName}`, "info");
+    return { ok: true, fileName };
+  } catch (failure) {
+    notify(errorText(failure), "error");
+    throw storeFailure(failure, "EXPORT_BOOK_PDF_FAILED");
+  }
+}
+
+let saveFolderCopyBusy = false;
+
+/** 侧边栏「另存为」：先落盘当前编辑，再弹目录选择器选目标位置，把整本书文件夹复制过去（不切换当前打开的书）。 */
+export async function saveBookAsCopy(): Promise<{ ok: boolean; path?: string }> {
+  const folder = currentFolderSignal();
+  if (bookSignal() === null || folder === "") {
+    notify("还没有打开的书，没有可另存的文件夹。", "warn");
+    return { ok: false };
+  }
+  if (saveFolderCopyBusy) return { ok: false };
+  const dest = await pickDirectory("main");
+  if (dest === null || dest.trim() === "") return { ok: false };
+  saveFolderCopyBusy = true;
+  try {
+    await saveNow();
+    if (saveErrorSignal() !== "") {
+      notify("当前修改还没保存成功，没有执行另存。", "error");
+      return { ok: false };
+    }
+    const result = await libraryData.saveBookFolderAs({ bookFolder: folder, destDir: dest.trim() });
+    notify(`已另存整本书文件夹到 ${result.path}`, "info");
+    return { ok: true, path: result.path };
+  } catch (failure) {
+    notify(`另存失败：${errorText(failure)}`, "error");
+    return { ok: false };
+  } finally {
+    saveFolderCopyBusy = false;
   }
 }
 
@@ -2738,8 +2984,7 @@ export async function pressInlineUpdateAction(): Promise<void> {
   if (st !== "available") return;
   const info = inlineUpdateInfoSignal();
   if (!info) return;
-  const kind = info.kind === "package" ? "package" : "app";
-  if (info.canInstall !== true && kind !== "package") {
+  if (info.canInstall !== true) {
     const m = await openUpdateDownloadPage(String(info.url ?? ""));
     notify(m.ok ? "已在浏览器打开新版本 v" + String(info.latest ?? "") + " 下载页" : "打开下载页失败：" + String(m.error ?? ""), m.ok ? "info" : "error");
     return;
@@ -2747,7 +2992,6 @@ export async function pressInlineUpdateAction(): Promise<void> {
   inlineUpdateStatusSignal.set("downloading");
   inlineUpdatePercentSignal.set(null);
   const d = await startUpdateDownload({
-    kind,
     onProgress: (p: any) => {
       if (typeof p?.percent === "number") inlineUpdatePercentSignal.set(p.percent);
     },
@@ -2773,12 +3017,11 @@ export async function pressInlineUpdateAction(): Promise<void> {
 export async function confirmInlineUpdateRestart(): Promise<void> {
   if (updateRestartBusySignal()) return;
   const info = inlineUpdateInfoSignal();
-  const kind = info?.kind === "package" ? "package" : "app";
   updateRestartBusySignal.set(true);
   updateRestartErrorSignal.set("");
   inlineUpdateStatusSignal.set("installing");
   try {
-    const r = await applyUpdateInstall({ mode: "restart", kind });
+    const r = await applyUpdateInstall();
     if (r.ok === true) {
       updateRestartPromptSignal.set(false);
       inlineUpdateStatusSignal.set("ready");
@@ -2809,7 +3052,6 @@ export async function checkUpdate(options?: { url?: string; channel?: string }):
 
 export async function startUpdateDownload(options?: { kind?: string; onProgress?: (p: any) => void; signal?: AbortSignal }): Promise<{ ok: boolean; cancelled?: boolean; error?: string }> {
   return downloadAppUpdate({
-    kind: options?.kind === "package" ? "package" : "app",
     ...(options?.onProgress ? { onProgress: options.onProgress } : {}),
     ...(options?.signal ? { signal: options.signal } : {}),
   });
@@ -2819,11 +3061,8 @@ export function cancelUpdateDownload(): { cancelled: boolean } {
   return cancelAppUpdateDownload();
 }
 
-export async function applyUpdateInstall(options?: { mode?: string; kind?: string }): Promise<{ ok: boolean; readyOnQuit?: boolean; installerOpened?: boolean; cancelled?: boolean; error?: string }> {
-  return applyDownloadedAppUpdate({
-    mode: options?.mode === "quit" ? "quit" : "restart",
-    kind: options?.kind === "package" ? "package" : "app",
-  });
+export async function applyUpdateInstall(_options?: { mode?: string; kind?: string }): Promise<{ ok: boolean; readyOnQuit?: boolean; installerOpened?: boolean; cancelled?: boolean; error?: string }> {
+  return applyDownloadedAppUpdate({});
 }
 
 export async function openUpdateDownloadPage(url: string): Promise<{ ok: boolean; error?: string }> {
@@ -2885,8 +3124,6 @@ export const TYPE_PRESETS = {
 
 export const TYPOGRAPHY_DEFAULT: TypographySetting = { fontSize: 16, lineHeight: 1.9, width: 760 };
 
-const STORAGE_TYPOGRAPHY = "dsh.storywriting.typography";
-const STORAGE_CHORDS = "dsh.storywriting.chords";
 
 function normalizeTypographyStored(raw: unknown): TypographySetting {
   const stored = (raw !== null && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
@@ -2933,7 +3170,7 @@ export function previewTypographyWidth(width: number): void {
 export function setTypography(next: TypographySetting): void {
   const clean = normalizeTypographyStored(next);
   typographySignal.set(clean);
-  void Storage.setItem(STORAGE_TYPOGRAPHY, JSON.stringify(clean)).catch(() => {});
+  writePref(PREF_KEYS.typography, JSON.stringify(clean));
 }
 
 export function resetTypography(): void {
@@ -3004,39 +3241,28 @@ export function setChord(gesture: GestureName, chord: ChordShape | null): void {
   if (chord === null || chord === undefined) delete next[gesture];
   else next[gesture] = normalizeChordStored(chord);
   chordOverridesSignal.set(next);
-  void Storage.setItem(STORAGE_CHORDS, JSON.stringify(next)).catch(() => {});
+  writePref(PREF_KEYS.chords, JSON.stringify(next));
 }
 
 export function resetAllChords(): void {
   chordOverridesSignal.set({});
-  void Storage.removeItem(STORAGE_CHORDS).catch(() => {});
+  removePref(PREF_KEYS.chords);
 }
 
-void Storage.getItem(STORAGE_TYPOGRAPHY).then((raw) => {
-  if (raw === null || raw.trim() === "") return;
-  try {
-    typographySignal.set(normalizeTypographyStored(JSON.parse(raw)));
-  } catch {
-    // 非法 JSON 保持默认
-  }
-}).catch(() => {});
+readPrefJson(PREF_KEYS.typography, (parsed) => {
+  typographySignal.set(normalizeTypographyStored(parsed));
+});
 
-void Storage.getItem(STORAGE_CHORDS).then((raw) => {
-  if (raw === null || raw.trim() === "") return;
-  try {
-    const parsed = JSON.parse(raw);
-    const next: Partial<Record<GestureName, ChordShape>> = {};
-    for (const g of ["ask", "critique", "review", "chat"] as GestureName[]) {
-      if (parsed && typeof parsed[g] === "object" && parsed[g] !== null) next[g] = normalizeChordStored(parsed[g]);
-    }
-    chordOverridesSignal.set(next);
-  } catch {
-    // 非法 JSON 保持默认
+readPrefJson(PREF_KEYS.chords, (parsed) => {
+  const next: Partial<Record<GestureName, ChordShape>> = {};
+  for (const g of ["ask", "critique", "review", "chat"] as GestureName[]) {
+    if (parsed && typeof parsed[g] === "object" && parsed[g] !== null) next[g] = normalizeChordStored(parsed[g]);
   }
-}).catch(() => {});
+  chordOverridesSignal.set(next);
+});
 
 // ---- 关系网视角与视图状态持久化：键名沿用原版 STORAGE_KEYS.mosaicViewport，缩放/平移跨书签、跨面板与重启恢复 ----
-export const STORAGE_MOSAIC_VIEWPORT = "dsh.storywriting.mosaicViewport";
+export const STORAGE_MOSAIC_VIEWPORT = PREF_KEYS.mosaicViewport;
 
 const boardViewportSignal = signal<BoardViewport>({ x: 0, y: 0, zoom: 1 });
 const boardFocusIdSignal = signal("");
@@ -3059,7 +3285,7 @@ export function boardViewKind(): string {
 function persistBoardViewNow(): void {
   const vp = boardViewportSignal();
   const payload = { zoom: vp.zoom, x: vp.x, y: vp.y, focusId: boardFocusIdSignal(), viewKind: boardViewKindSignal() };
-  void Storage.setItem(STORAGE_MOSAIC_VIEWPORT, JSON.stringify(payload)).catch(() => {});
+  writePref(STORAGE_MOSAIC_VIEWPORT, JSON.stringify(payload));
 }
 
 function scheduleBoardViewSave(): void {
@@ -3094,20 +3320,14 @@ export function setBoardViewKind(next: string): void {
   scheduleBoardViewSave();
 }
 
-void Storage.getItem(STORAGE_MOSAIC_VIEWPORT).then((raw) => {
-  if (boardViewTouched || raw === null || raw.trim() === "") return;
-  try {
-    const parsed = JSON.parse(raw) as Record<string, unknown> | null;
-    boardViewportSignal.set(normalizeBoardViewport(parsed));
-    if (typeof parsed?.focusId === "string") boardFocusIdSignal.set(parsed.focusId);
-    if (parsed?.viewKind === "all" || parsed?.viewKind === "character" || parsed?.viewKind === "card") boardViewKindSignal.set(parsed.viewKind);
-  } catch {
-    // 非法 JSON 保持默认
-  }
-}).catch(() => {});
+readPrefJson(STORAGE_MOSAIC_VIEWPORT, (parsed) => {
+  if (boardViewTouched) return;
+  boardViewportSignal.set(normalizeBoardViewport(parsed));
+  if (typeof parsed?.focusId === "string") boardFocusIdSignal.set(parsed.focusId);
+  if (parsed?.viewKind === "all" || parsed?.viewKind === "character" || parsed?.viewKind === "card") boardViewKindSignal.set(parsed.viewKind);
+});
 
 // ---- 日间/深色外观模式：只改颜色样式与组件主题色，布局几何不变；偏好持久化到 Storage ----
-const STORAGE_APPEARANCE_MODE = "dsh.storywriting.appearance";
 const appearanceModeSignal = signal<UiPaletteMode>("dark");
 const paletteEpochSignal = signal(0);
 
@@ -3133,13 +3353,13 @@ function applyAppearancePalette(next: UiPaletteMode): void {
 export function setAppearanceMode(mode: string, opts?: { immediate?: boolean }): void {
   const next: UiPaletteMode = mode === "light" ? "light" : "dark";
   if (appearanceModeSignal() !== next) appearanceModeSignal.set(next);
-  void Storage.setItem(STORAGE_APPEARANCE_MODE, next).catch(() => {});
+  writePref(PREF_KEYS.appearance, next);
   animateThemeChange(() => applyAppearancePalette(next), { immediate: opts?.immediate === true });
 }
 
-void Storage.getItem(STORAGE_APPEARANCE_MODE).then((raw) => {
+void readPref(PREF_KEYS.appearance).then((raw) => {
   if (raw === "light" || raw === "dark") {
     setAppearanceMode(raw, { immediate: true });
   }
-}).catch(() => {});
+});
   contentTitleVisibleSignal.set(true);

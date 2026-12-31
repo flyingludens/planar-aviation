@@ -87,7 +87,9 @@ test('画板 token 过期时保留磁盘上的新画板并照常保存文稿', a
     expect(onDisk.book.mosaic.entities.map((row: any) => row.name)).toEqual(['甲'])
     expect(onDisk.boardToken).toBe(s1.boardToken)
     const manuscript = await readTextFile(join(created.absolutePath, 'manuscript.md'))
-    expect(manuscript).toContain('正文已更新')
+    // 保存不再镜像 manuscript.md；正文落盘在 book.json，现算 Markdown 由 renderMarkdown 提供。
+    expect(manuscript).toBe(undefined)
+    expect(await readTextFile(join(created.absolutePath, 'book.json'))).toContain('正文已更新')
   } finally {
     await removePath(root, { recursive: true, force: true })
   }

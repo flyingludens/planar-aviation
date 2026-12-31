@@ -23,6 +23,7 @@ import { ShelfNewBookButton } from "../../ui/ShelfNewBookButton";
 import { NewBookDialog } from "../components/NewBookDialog";
 import { ShelfCard } from "../components/ShelfCard";
 import { IconButton } from "../components/ui-buttons";
+import { ActionButton } from "../components/ui-buttons";
 import { AppInput } from "../components/app-input";
 import {
   ACCENT,
@@ -189,22 +190,22 @@ export function ShelfPage(): JSX.Element {
         style={{ width: "100%" }}
       />
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-start", gap: SHELF_FORM_ROW_GAP, marginTop: SHELF_FORM_ROW_MT, flexShrink: 0 }}>
-        <FdButton
+        <ActionButton
           testID="shelfRenameSave"
           variant="filled"
           disabled={renaming() || renameDraft().trim() === ""}
           onPress={() => { void commitRename(); }}
         >
           保存
-        </FdButton>
-        <FdButton
+        </ActionButton>
+        <ActionButton
           testID="shelfRenameCancel"
           variant="text"
           disabled={renaming()}
           onPress={() => renameTarget.set(null)}
         >
           取消
-        </FdButton>
+        </ActionButton>
       </View>
     </View>
   );
@@ -271,11 +272,11 @@ export function ShelfPage(): JSX.Element {
           <Text style={{ fontSize: FONT_SM, lineHeight: LH_SM, color: SHELF_INK_DIM }}>{`共 ${books().length} 本`}</Text>
         </View>
 
-        {actionError() !== "" || notice().text !== ""
+        {actionError() !== "" || (notice().surface ?? "main") === "main" && notice().text !== ""
           ? (
               <View testID="shelfMessage" style={{ paddingBottom: SHELF_CARD_PAD_Y / 2 }}>
                 <Text style={{ fontSize: FONT_MD, lineHeight: LH_MD, color: actionError() !== "" || notice().tone === "error" ? INK_PRIMARY : INK_TERTIARY }}>
-                  {actionError() !== "" ? actionError() : notice().text}
+                  {actionError() !== "" ? actionError() : (notice().surface ?? "main") === "main" ? notice().text : ""}
                 </Text>
               </View>
             )

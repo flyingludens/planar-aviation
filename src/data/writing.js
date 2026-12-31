@@ -70,7 +70,8 @@ export async function critiqueChapter({ bookFolder, chapterId, before, after, te
   return { critique: parseCritiqueBlock(raw), truncated }
 }
 
-export async function suggestRewrite({ bookFolder, chapterId, text, instruction, role, before, after, signal = undefined }) {
+/** @param {{ bookFolder: string, chapterId: string, text: string, instruction: string, role?: string, before?: string, after?: string, signal?: AbortSignal, onDelta?: (text: string) => void }} opts */
+export async function suggestRewrite({ bookFolder, chapterId, text, instruction, role, before, after, signal = undefined, onDelta = undefined }) {
   const library = await currentLibrary()
   const config = appConfig()
   const ctx = modelCtx()
@@ -91,6 +92,7 @@ export async function suggestRewrite({ bookFolder, chapterId, text, instruction,
     selection: await selectionFor(role === 'chat' ? 'chat' : 'suggest'),
     ...buildSuggestPrompt({ text, instruction: steer, context, windows, system: await promptFor('suggest', config) }),
     signal,
+    onDelta,
   })
   return { suggestion: parseSuggestion(raw, text), overviewChars: context.length }
 }
@@ -131,7 +133,8 @@ export async function generateDetailLayer({ bookFolder, chapterId, anchorText, p
   return { text: cleanModelText(raw) }
 }
 
-export async function continueWriting({ bookFolder, chapterId, text, before, after, role, signal = undefined }) {
+/** @param {{ bookFolder: string, chapterId: string, text: string, before?: string, after?: string, role?: string, signal?: AbortSignal, onDelta?: (text: string) => void }} opts */
+export async function continueWriting({ bookFolder, chapterId, text, before, after, role, signal = undefined, onDelta = undefined }) {
   const library = await currentLibrary()
   const config = appConfig()
   const ctx = modelCtx()
@@ -159,11 +162,13 @@ export async function continueWriting({ bookFolder, chapterId, text, before, aft
     ].filter(Boolean).join('\n\n'),
     maxTokens: 120,
     signal,
+    onDelta,
   })
   return { continuation: cleanContinuation(raw, lead) }
 }
 
-export async function chatAboutBook({ bookFolder, history, message, chapterId, before, after, selection, signal = undefined }) {
+/** @param {{ bookFolder: string, history?: any[], message: string, chapterId?: string, before?: string, after?: string, selection?: string, signal?: AbortSignal, onDelta?: (text: string) => void }} opts */
+export async function chatAboutBook({ bookFolder, history, message, chapterId, before, after, selection, signal = undefined, onDelta = undefined }) {
   const library = await currentLibrary()
   const config = appConfig()
   const ctx = modelCtx()
@@ -199,6 +204,7 @@ export async function chatAboutBook({ bookFolder, history, message, chapterId, b
     allowSearch: config?.webSearch !== false,
     chatSystem: await promptFor('chat', config),
     signal,
+    onDelta,
   })
   return { reply: stripProposal(raw.text), proposal: extractProposal(raw.text), truncated: raw.truncated === true }
 }

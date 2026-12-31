@@ -30,6 +30,8 @@ import {
   removeNode,
   renameNode,
   saveNow,
+  manualSave,
+  saveBookAsCopy,
   saving,
   toggleRail,
 } from "../store";
@@ -45,6 +47,7 @@ import {
   GLYPH_INFO,
   GLYPH_PANEL_LEFT,
   GLYPH_SAVE,
+  GLYPH_SAVE_AS,
   GLYPH_SETTINGS,
   GLYPH_SHELF,
   GLYPH_START,
@@ -286,12 +289,7 @@ export function RailOutlinePane(props: { animating?: () => boolean } = {}): JSX.
   };
 
   const runSaveFromRail = (): void => {
-    void (async () => {
-      const result = await saveNow();
-      if (result !== null || book()?.chapters !== undefined) {
-        notify("已保存", "info");
-      }
-    })();
+    void manualSave();
   };
 
   const runExportFromRail = (): void => {
@@ -457,6 +455,7 @@ export function RailOutlinePane(props: { animating?: () => boolean } = {}): JSX.
                   <RailToolRow testID="rail-shelf" label="书架" glyph={GLYPH_SHELF} disabled={() => false} onPress={() => openShelf()} />
                   <RailToolRow testID="rail-open" label="打开目录" glyph={GLYPH_FOLDER} disabled={() => openingDirBusy()} onPress={() => openChosenDirectory()} />
                   <RailToolRow testID="rail-save" label="保存" glyph={GLYPH_SAVE} disabled={() => book() === null || saving()} onPress={() => runSaveFromRail()} />
+                  <RailToolRow testID="rail-save-as" label="另存为" glyph={GLYPH_SAVE_AS} disabled={() => book() === null} onPress={() => { void saveBookAsCopy(); }} />
                   <RailToolRow testID="rail-export" label="导出" glyph={GLYPH_EXPORT} disabled={() => book() === null || exportingBusy()} onPress={() => runExportFromRail()} />
                   <RailToolRow testID="rail-settings" label="设置" glyph={GLYPH_SETTINGS} disabled={() => false} onPress={() => openSettingsPage()} />
                   <View testID="railUpdateRow" style={{ flexDirection: "row", alignItems: "center", width: "100%", gap: 4 }}>

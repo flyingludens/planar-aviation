@@ -376,9 +376,9 @@ test("可展开胶囊互斥：打开对齐/字号/段距/查找中的任一个�
     await app.waitUntil(() => app.layout("id:fontSizeControl")?.width === 142 && app.layout("id:alignControl")?.width === 28);
     await app.press("id:writeFindOpen");
     await app.waitFor("id:writeFindInput");
-    await app.waitUntil(() => app.layout("id:findCapsule")?.width === 232 && app.layout("id:fontSizeControl")?.width === 28);
+    await app.waitUntil(() => app.layout("id:findCapsule")?.width === 236 && app.layout("id:fontSizeControl")?.width === 28);
     await app.press("id:lineHeight-1.9");
-    await app.waitUntil(() => app.layout("id:paragraphSpacingControl")?.width === 116 && app.layout("id:findCapsule")?.width === 60 && !app.shows("id:writeFindInput"));
+    await app.waitUntil(() => app.layout("id:paragraphSpacingControl")?.width === 116 && app.layout("id:findCapsule")?.width === 50 && !app.shows("id:writeFindInput"));
   } finally {
     await removePath(home, { recursive: true, force: true });
   }
@@ -395,14 +395,14 @@ test("编辑器头部 4 控件：查找/润色/问答/历史悬停反馈，问�
       await expectHoverCycle(app, id, "id:writeTitleRow");
     }
 
-    // 带快捷键按钮统一 8px 横内距 + 6px 内容间距并左对齐；宽度由各自内容自然决定。
-    expect(app.layout("id:findCapsule").width).toBeCloseTo(60, 1);
+    // 带快捷键按钮统一 8px 横内距 + 6px 内容间距并居中；宽度贴合内容不留右侧死区（查找收起宽 50 且外圈同宽）。
+    expect(app.layout("id:findCapsule").width).toBeCloseTo(50, 1);
     expect(app.layout("id:writePolish").width).toBeCloseTo(68, 1);
     // 问答默认快捷键为原生端可用的 ⌘J（2 字符键帽），按钮宽随内容自然变为 62（锚点跟随）。
     expect(app.layout("id:writeChatOpen").width).toBeCloseTo(62, 1);
     expect(app.layout("id:writeAnswersOpen").width).toBeCloseTo(28, 1);
     expect(app.layout("id:findCapsule").height).toBe(28);
-    expect(app.layout("id:writeFindOpen").width).toBe(56);
+    expect(app.layout("id:writeFindOpen").width).toBe(50);
     expect(app.layout("id:writeFindOpen").height).toBe(28);
     expect(app.layout("id:writePolish").height).toBe(28);
     expect(app.layout("id:writeAnswersOpen").height).toBe(28);
@@ -604,7 +604,7 @@ test("查找输入框：透明无边框、24px 高与定位图标一致，不出
     expect(app.layout("id:writeFindNext")!.height).toBe(24);
     // 展开后单击查找按钮一次即可收起。
     await app.press("id:writeFindOpen");
-    await app.waitUntil(() => app.layout("id:findCapsule")?.width === 60 && !app.shows("id:writeFindInput"));
+    await app.waitUntil(() => app.layout("id:findCapsule")?.width === 50 && !app.shows("id:writeFindInput"));
   } finally {
     await removePath(home, { recursive: true, force: true });
   }

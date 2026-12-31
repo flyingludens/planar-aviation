@@ -8,7 +8,10 @@
 import type { JSX } from "nsh";
 import { Scroll, Text, View, effect, signal, untracked } from "nsh";
 import { FdButton, FdListRow } from "fang-material-style-nsh";
+import { DialogField } from "./dialog-typography";
 import { TitlelessWindow } from "./TitlelessWindow";
+import { CompactFormDialog } from "./CompactFormDialog";
+import { ConfirmDialog } from "./ConfirmDialog";
 import {
   addContextVersion,
   addPromptDoc,
@@ -171,6 +174,7 @@ export function ContextPanel(): JSX.Element {
   const dialogDraft = signal<string | null>(null);
   const copyOpen = signal(false);
   const copyError = signal("");
+  const versionDeleteId = signal<string | null>(null);
   const busy = signal(false);
   // 一次只跑一个写动作，用闭包同步防重：busy 是信号，同帧两下点击都会读到 false。
   let busyLock = false;
@@ -253,7 +257,7 @@ const scenes = (): any[] => contextData()?.scenes ?? [];
                   variant="text"
                   compact
                   disabled={busy()}
-                  onPress={() => { void deleteEntry(entry.id); }}
+                  onPress={() => { versionDeleteId.set(entry.id); }}
                 >
                   删除条目
                 </FdButton>
@@ -534,16 +538,23 @@ const scenes = (): any[] => contextData()?.scenes ?? [];
           </View>
         </View>
       </View>
-      <TitlelessWindow
+      <CompactFormDialog
         id="dialog-context-copy"
         open={copyOpen()}
         title="新建副本"
         testID="contextCopyDialog"
         width={500}
-        height={240}
-        onClose={() => { if (!busy()) { dialogDraft.set(null); copyOpen.set(false); } }}
+        initialHeight={240}
+        cancelTestID="contextCopyCancel"
+        confirmTestID="contextCopySave"
+        confirmLabel="新建副本"
+        confirmAccessibilityLabel="新建副本"
+        confirmDisabled={(dialogDraft() ?? "").trim() === ""}
+        busy={busy()}
+        onCancel={() => { if (!busy()) { dialogDraft.set(null); copyOpen.set(false); } }}
+        onConfirm={() => { void addCopy(); }}
       >
-        <View style={{ flexDirection: "column", gap: SPACE_3, minWidth: 0 }}>
+        <DialogField label="副本内容">
           <AppInput
             testID="contextCopyInput"
             multiline
@@ -552,28 +563,34 @@ const scenes = (): any[] => contextData()?.scenes ?? [];
             onChange={({ value }) => dialogDraft.set(value)}
             accessibilityLabel="新建副本内容"
           />
-          {copyError() !== ""
-            ? (
-                <View testID="contextCopyError">
-                  <AppText size="caption" tone="error">{copyError()}</AppText>
-                </View>
-              )
-            : null}
-        </View>
-        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 8 }}>
-          <FdButton testID="contextCopyCancel" variant="text" disabled={busy()} onPress={() => { dialogDraft.set(null); copyOpen.set(false); }}>
-            取消
-          </FdButton>
-          <FdButton
-            testID="contextCopySave"
-            variant="filled"
-            disabled={busy() || (dialogDraft() ?? "").trim() === ""}
-            onPress={() => { void addCopy(); }}
-          >
-            新建副本
-          </FdButton>
-        </View>
-      </TitlelessWindow>
+        </DialogField>
+        {copyError() !== ""
+          ? (
+              <View testID="contextCopyError">
+                <AppText size="caption" tone="error">{copyError()}</AppText>
+              </View>
+            )
+          : null}
+      </CompactFormDialog>
+      {versionDeleteId() !== null ? (
+        <ConfirmDialog
+          open={true}
+          testID="contextDeleteVersionDialog"
+          confirmTestID="contextDeleteVersionConfirm"
+          cancelTestID="contextDeleteVersionCancel"
+          title="删除这个上下文版本？"
+          message="该版本会从 context.json 中移除，删除后无法恢复。"
+          confirmLabel="删除"
+          cancelLabel="取消"
+          busy={busy()}
+          onCancel={() => { if (!busy()) versionDeleteId.set(null); }}
+          onConfirm={() => {
+            const targetId = versionDeleteId();
+            versionDeleteId.set(null);
+            if (targetId !== null) void deleteEntry(targetId);
+          }}
+        />
+      ) : null}
     </View>
   );
 }

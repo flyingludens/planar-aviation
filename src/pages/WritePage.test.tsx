@@ -243,8 +243,8 @@ test("目录树：新建默认建立第一级标题，卷/章行尾加号各自�
       const deepest = (grand?.children ?? []).find((n) => n.id === deepestId);
       return nodes.length === 3 && deepest?.text === "最深层文字";
     });
-    const manuscript = String(await readTextFile(manuscriptFile));
-    expect(manuscript).toContain("最深层文字");
+    // 锚点跟随：不再自动写 manuscript.md 镜像，改验 book.json。
+    expect(String(await readTextFile(bookFile))).toContain("最深层文字");
   } finally {
     await removePath(home, { recursive: true, force: true });
   }
@@ -296,9 +296,11 @@ test("目录树：通用标题重命名与删除按原版交互写入磁盘", as
     await app.waitUntil(() => !app.texts().includes("序章"));
     await closeRail(app);
     await pressRailSave(app);
-    await waitForDisk("删除后 manuscript.md 不含第一章正文", async () => {
-      const raw = String(await readTextFile(manuscriptFile));
-      return !raw.includes("原有的正文") && raw.includes("第二章正文");
+    // 锚点跟随：不再自动写 manuscript.md，改为校验 book.json 的 nodes 树（被删章 id 不在、第二章正文在）。
+    await waitForDisk("删除后 book.json 不含第一章节点", async () => {
+      const disk = await readDiskBook(bookFile);
+      const raw = JSON.stringify(disk.nodes);
+      return findById(disk.nodes, firstChapterId) === undefined && raw.includes("第二章正文");
     });
   } finally {
     await removePath(home, { recursive: true, force: true });
@@ -389,7 +391,7 @@ test("头部「润色」：无选区走续写提案，采纳后才写入正文�
     await app.waitUntil(() => String(app.value("id:codeLayerEditor") ?? "").includes("续写的冷峻句子。"));
     await pressRailSave(app);
     await waitForDisk("续写采纳后落盘", async () => {
-      const md = String(await readTextFile(manuscriptFile));
+      const md = String(await readTextFile(bookFile));
       return md.includes("续写的冷峻句子。") && String(findById((await readDiskBook(bookFile)).nodes, "c1")?.text ?? "").includes("续写的冷峻句子。");
     });
 

@@ -1,18 +1,14 @@
 /**
  * 版本检查与更新安装的数据层：走 Native Shell 自带 nsh/updater。
- * - 检查：携带 zh-CN 语言参数，支持可选 channel / 自定义 feed url；已启用代码包信任的应用顺带检查代码包更新。
+ * - 检查：携带 zh-CN 语言参数，支持可选 channel / 自定义 feed url，只检查整包更新。
  * - 下载：支持进度回调（字节数与百分比）、AbortController 取消（取消后清理状态，NSH 侧删除未完成临时包）。
- * - 安装：区分「立即安装并重启」「退出时安装」「打开系统安装器（Android 等）」与「重启进入新代码包」。
+ * - 安装：只走整包安装并重启（installAndRestart，Android 等平台会拉起系统安装器）。
  * - 兜底：canInstall=false 或自动安装不可用时，通过 openUrl 打开官方下载地址供手动安装。
  */
 import {
   checkForUpdate,
   downloadUpdate,
   installAndRestart,
-  installOnQuit,
-  checkForPackage,
-  downloadPackage,
-  restartToPackage,
   shellInfo,
 } from 'nsh/updater'
 import { openUrl } from 'nsh'
@@ -24,8 +20,7 @@ let activeDownload = null
 
 // 更新器后端：默认绑定 nsh/updater 原生实现；单元测试经 setUpdaterBackendForTests 注入可控替身
 const defaultBackend = {
-  checkForUpdate, downloadUpdate, installAndRestart, installOnQuit,
-  checkForPackage, downloadPackage, restartToPackage, shellInfo, openUrl,
+  checkForUpdate, downloadUpdate, installAndRestart, shellInfo, openUrl,
 }
 let backend = { ...defaultBackend }
 
@@ -93,30 +88,6 @@ export async function checkAppUpdate(options = {}) {
     }
   }
 
-  // 已启用签名代码包运行的应用：原生壳无需更新时，顺带看是否有可快速热替换的代码包版本
-  if (shell && shell.packages === true) {
-    try {
-      const pkg = await backend.checkForPackage({ locale: 'zh-CN' })
-      if (pkg !== null && pkg !== undefined) {
-        return {
-          ...base,
-          latest: String(pkg.version ?? current),
-          latestBuild: typeof pkg.build === 'number' ? pkg.build : null,
-          size: typeof pkg.size === 'number' ? pkg.size : null,
-          newer: true,
-          comparable: true,
-          canInstall: true,
-          notes: typeof pkg.notes === 'string' ? pkg.notes : '',
-          url: '',
-          shellOnly: false,
-          kind: 'package',
-        }
-      }
-    } catch {
-      // 未配置代码包源时不影响主版本「已是最新」结论
-    }
-  }
-
   return { ...base, latest: null, newer: false, comparable: true, canInstall: false, notes: '', url: '', shellOnly: false }
 }
 
@@ -136,7 +107,6 @@ export async function downloadAppUpdate(options = {}) {
   if (activeDownload !== null) {
     return { ok: false, cancelled: false, error: '已有一个更新下载正在进行中，请先完成或取消当前下载。' }
   }
-  const kind = options.kind === 'package' ? 'package' : 'app'
   const controller = new AbortController()
   const job = { controller, cancelRequested: false }
   activeDownload = job
@@ -158,8 +128,7 @@ export async function downloadAppUpdate(options = {}) {
   }
 
   try {
-    if (kind === 'package') await backend.downloadPackage(onProgress)
-    else await backend.downloadUpdate(onProgress, { signal: controller.signal })
+    await backend.downloadUpdate(onProgress, { signal: controller.signal })
     if (job.cancelRequested) return { ok: false, cancelled: true }
     return { ok: true, cancelled: false }
   } catch (err) {
@@ -175,21 +144,12 @@ export async function downloadAppUpdate(options = {}) {
   }
 }
 
+// 只保留整包重启安装一条轨道：即使调用方仍传 mode='quit' 或 kind='package' 也统一走 installAndRestart
 export async function applyDownloadedAppUpdate(options = {}) {
-  const mode = options.mode === 'quit' ? 'quit' : 'restart'
-  const kind = options.kind === 'package' ? 'package' : 'app'
   try {
-    if (kind === 'package') {
-      await backend.restartToPackage()
-      return { ok: true, mode, readyOnQuit: false, installerOpened: true }
-    }
-    if (mode === 'quit') {
-      await backend.installOnQuit()
-      return { ok: true, mode, readyOnQuit: true, installerOpened: false }
-    }
     await backend.installAndRestart()
     // 桌面端成功安装会重启进程（Promise 不返回）；在 Android 打开系统安装器或测试替身 resolve 时会走到这里
-    return { ok: true, mode, readyOnQuit: false, installerOpened: true }
+    return { ok: true, mode: 'restart', readyOnQuit: false, installerOpened: true }
   } catch (err) {
     return {
       ok: false,
@@ -200,15 +160,13 @@ export async function applyDownloadedAppUpdate(options = {}) {
   }
 }
 
-/** 兼容一次性入口：先下载（除非 skipDownload）再按 mode 安装。 */
+/** 兼容一次性入口：先下载（除非 skipDownload）再整包重启安装。 */
 export async function installAppUpdate(options = {}) {
-  const mode = options.mode === 'quit' ? 'quit' : 'restart'
-  const kind = options.kind === 'package' ? 'package' : 'app'
   if (options.skipDownload !== true) {
-    const d = await downloadAppUpdate({ kind, signal: options.signal, onProgress: options.onProgress })
+    const d = await downloadAppUpdate({ signal: options.signal, onProgress: options.onProgress })
     if (!d.ok) return d
   }
-  return applyDownloadedAppUpdate({ mode, kind })
+  return applyDownloadedAppUpdate({ mode: 'restart' })
 }
 
 /** 用系统默认浏览器打开官方下载页（canInstall=false 或自动安装失败时的手动兜底）。 */

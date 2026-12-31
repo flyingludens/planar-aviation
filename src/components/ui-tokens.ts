@@ -118,16 +118,40 @@ export const KBD_H = 24;
 export const KBD_MIN_W = 32;
 export const MONOSPACE_FONT = "ui-monospace, SFMono-Regular, Menlo, monospace";
 
-// ---- 阴影配方（亮基描边 + 柔光晕，不用纯黑阴影） ----
+// ---- 全局统一柔和阴影配方：负扩散柔边 + 大模糊低不透明度，避免硬接触黑影 ----
+export function cardRestShadow(): BoxShadowLayer[] {
+  if (isLightPalette()) {
+    return [
+      { x: 0, y: 2, blur: 10, spread: -2, color: "rgba(26,23,24,0.06)" },
+      { x: 0, y: 10, blur: 28, spread: -6, color: "rgba(26,25,24,0.07)" },
+    ];
+  }
+  return [
+    { x: 0, y: 3, blur: 12, spread: -3, color: "rgba(0,0,0,0.24)" },
+    { x: 0, y: 12, blur: 32, spread: -8, color: "rgba(0,0,0,0.22)" },
+  ];
+}
+
+export function cardLiftSoftShadow(): BoxShadowLayer[] {
+  if (isLightPalette()) {
+    return [
+      { x: 0, y: 4, blur: 14, spread: -2, color: "rgba(26,23,24,0.08)" },
+      { x: 0, y: 16, blur: 36, spread: -8, color: "rgba(26,23,24,0.10)" },
+    ];
+  }
+  return [
+    { x: 0, y: 4, blur: 14, spread: -3, color: "rgba(0,0,0,0.26)" },
+    { x: 0, y: 16, blur: 38, spread: -8, color: "rgba(0,0,0,0.24)" },
+  ];
+}
+
 export const SHADOW_CARD: BoxShadowLayer[] = [
-  { x: 0, y: 0, blur: 0, spread: 0.5, color: "rgba(242,242,243,0.06)" },
-  { x: 0, y: 1, blur: 2, spread: 0, color: "rgba(242,242,243,0.05)" },
-  { x: 0, y: 6, blur: 16, spread: 0, color: "rgba(242,242,243,0.04)" },
+  { x: 0, y: 2, blur: 10, spread: -2, color: "rgba(0,0,0,0.10)" },
+  { x: 0, y: 10, blur: 28, spread: -6, color: "rgba(0,0,0,0.10)" },
 ];
 export const SHADOW_CARD_LIFT: BoxShadowLayer[] = [
-  { x: 0, y: 0, blur: 0, spread: 0.5, color: "rgba(242,242,243,0.1)" },
-  { x: 0, y: 4, blur: 10, spread: 0, color: "rgba(0,0,0,0.28)" },
-  { x: 0, y: 12, blur: 26, spread: 0, color: "rgba(0,0,0,0.34)" },
+  { x: 0, y: 4, blur: 14, spread: -2, color: "rgba(0,0,0,0.14)" },
+  { x: 0, y: 16, blur: 36, spread: -8, color: "rgba(0,0,0,0.14)" },
 ];
 export const SHADOW_MENU: BoxShadowLayer[] = [
   { x: 0, y: 0, blur: 0, spread: 0.5, color: "rgba(255,255,255,0.16)" },
@@ -538,13 +562,12 @@ export const SHELF_HEAD_TITLE_FONT = PAGE_TITLE_FONT;
 export const SHELF_HEAD_TITLE_LH = PAGE_TITLE_LH;
 /** 书卡常态阴影 --st-card-shadow 804 实测：0.5px 6% 亮边 + 0 1px 2px 7% 亮晕。 */
 export const SHELF_CARD_SHADOW: BoxShadowLayer[] = [
-  { x: 0, y: 0, blur: 0, spread: 0.5, color: "rgba(242,242,243,0.06)" },
-  { x: 0, y: 1, blur: 2, spread: 0, color: "rgba(242,242,243,0.07)" },
+  { x: 0, y: 3, blur: 12, spread: -3, color: "rgba(0,0,0,0.12)" },
+  { x: 0, y: 10, blur: 28, spread: -6, color: "rgba(0,0,0,0.12)" },
 ];
-/** 书卡悬停阴影 --st-card-shadow-lift 804 实测：0.5px 8% 亮边 + 0 2px 4px 9% 亮晕。 */
 export const SHELF_CARD_SHADOW_LIFT: BoxShadowLayer[] = [
-  { x: 0, y: 0, blur: 0, spread: 0.5, color: "rgba(242,242,243,0.08)" },
-  { x: 0, y: 2, blur: 4, spread: 0, color: "rgba(242,242,243,0.09)" },
+  { x: 0, y: 4, blur: 14, spread: -2, color: "rgba(0,0,0,0.14)" },
+  { x: 0, y: 16, blur: 36, spread: -8, color: "rgba(0,0,0,0.14)" },
 ];
 export const SHELF_HOVER_TRANSLATE = "translateY(-2px)";
 export const SHELF_REST_TRANSLATE = "translateY(0px)";
@@ -640,16 +663,7 @@ export function cardHoverBorderGradient(): string {
 
 /** 悬停柔落影：只给干净的高度感，不叠彩色外晕环（彩色变化集中在边框本身）。 */
 export function cardHoverShadow(): BoxShadowLayer[] {
-  if (isLightPalette()) {
-    return [
-      { x: 0, y: 4, blur: 12, spread: 0, color: "rgba(26,23,24,0.08)" },
-      { x: 0, y: 12, blur: 28, spread: 0, color: "rgba(26,23,24,0.10)" },
-    ];
-  }
-  return [
-    { x: 0, y: 4, blur: 12, spread: 0, color: "rgba(0,0,0,0.28)" },
-    { x: 0, y: 12, blur: 26, spread: 0, color: "rgba(0,0,0,0.34)" },
-  ];
+  return cardLiftSoftShadow();
 }
 /** 实体详情页右缘投影 --st-panel-shadow-right：0.5px 亮基外圈 + 向左 20px 柔影。 */
 export const SHADOW_PANEL_RIGHT: BoxShadowLayer[] = [

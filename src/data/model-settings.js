@@ -5,12 +5,12 @@ import { isAbsolute } from 'path'
 import { isDirectory, pathExists } from './io.js'
 import {
   MODEL_ROLES, displayPath, libraryFrom, maskImageSettings, maskProviders, mergeImageSettings,
-  modelOverride, normalizeProviders, patchSettings, readSettings, selectionOf, writeSettings,
+  modelOverride, normalizeProviders, patchSettings, readSettings, writeSettings,
 } from './settings.js'
 import { fetchProviderModels } from './custom-provider.js'
 import { AGNES_IMAGE_MODEL, AGNES_IMAGE_MODELS, AGNES_PROVIDER } from './agnes.js'
 import {
-  appConfig, failError, modelCtx, rolesOf, settingsFile,
+  appConfig, failError, getModelRuntime, rolesOf, settingsFile,
 } from './runtime.js'
 
 const EFFORT_CACHE_LIMIT = 200
@@ -28,17 +28,16 @@ export async function getMeta() {
 
 export async function getModelSettings() {
   const config = appConfig()
-  const ctx = modelCtx()
   const file = settingsFile()
   if (!await pathExists(file)) await writeSettings(file, {})
   const read = await readSettings(file)
   const stored = read.roles
-  const inherited = ctx.get('agentDefaultModel')?.currentSelection?.()
   const roles = await rolesOf()
   return {
     roles,
     overrides: stored,
-    inherited: selectionOf(inherited),
+    // 独立运行没有宿主默认模型，角色默认值已由 rolesOf 给出；保留字段以兼容设置面板。
+    inherited: null,
     image: maskImageSettings(read.image),
     library: libraryFrom(read, config),
     file: displayPath(file),
@@ -46,7 +45,7 @@ export async function getModelSettings() {
 }
 
 export async function listModelCatalog() {
-  const ctx = modelCtx()
+  const llm = getModelRuntime()
   const groups = []
   const byProvider = new Map()
   const ensure = (id) => {
@@ -59,17 +58,17 @@ export async function listModelCatalog() {
   }
   let providers = []
   try {
-    providers = typeof ctx.llm?.listProviders === 'function' ? await ctx.llm.listProviders() : []
+    providers = typeof llm.listProviders === 'function' ? await llm.listProviders() : []
   } catch { providers = [] }
   const catalogues = await Promise.all(providers.map(async (provider) => {
-    try { return await ctx.llm.listModels(provider.id) } catch { return [] }
+    try { return await llm.listModels(provider.id) } catch { return [] }
   }))
   for (const [index, provider] of providers.entries()) {
     const group = ensure(provider.id)
     group.name = provider.name ?? provider.id
     for (const model of catalogues[index] ?? []) group.models.push({ model: model.id, name: model.name ?? model.id })
   }
-  const inUse = [ctx.get('agentDefaultModel')?.currentSelection?.(), ...Object.values((await readSettings(settingsFile())).roles)]
+  const inUse = Object.values((await readSettings(settingsFile())).roles)
   for (const selection of inUse) {
     if (selection === null || selection === undefined) continue
     if (typeof selection.provider !== 'string' || typeof selection.model !== 'string') continue
@@ -85,14 +84,14 @@ export async function modelEfforts({ provider, model }) {
   if (typeof provider !== 'string' || typeof model !== 'string' || provider === '' || model === '') {
     throw failError('efforts need a provider and a model')
   }
-  const ctx = modelCtx()
+  const llm = getModelRuntime()
   const key = `${provider}/${model}`
   if (!effortCache.has(key)) {
     let value = { efforts: [], defaultEffort: null }
     try {
-      const modelInfo = typeof ctx.llm.resolveModelInfo === 'function'
-        ? await ctx.llm.resolveModelInfo(provider, model)
-        : await ctx.llm.resolveModel(provider, model)
+      const modelInfo = typeof llm.resolveModelInfo === 'function'
+        ? await llm.resolveModelInfo(provider, model)
+        : await llm.resolveModel(provider, model)
       const efforts = Array.isArray(modelInfo?.reasoning?.efforts) ? modelInfo.reasoning.efforts : []
       value = {
         efforts: efforts.map((effort) => ({ id: effort.id, name: effort.name ?? effort.id })),

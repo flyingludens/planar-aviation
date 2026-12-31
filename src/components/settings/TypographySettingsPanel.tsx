@@ -51,7 +51,7 @@ export function TypographySettingsPanel(): JSX.Element {
 
   return (
     <SettingsPanelColumn testID="typographySettingsPanel">
-      <SettingsGroup title="版式">
+      <SettingsGroup>
         <View style={{ width: "100%", flexDirection: "column", gap: 8 }}>
           {typeRow("字号", TYPE_PRESETS.fontSize, "fontSize")}
           {typeRow("行高", TYPE_PRESETS.lineHeight, "lineHeight")}
@@ -80,7 +80,7 @@ export function TypographySettingsPanel(): JSX.Element {
             </Text>
           </View>
           <View style={{ height: SETTINGS_ROW_H, width: "100%", flexDirection: "row", alignItems: "center", justifyContent: "flex-end" }}>
-            <FdButton testID="typeReset" variant="text" onPress={() => resetTypography()}>
+            <FdButton testID="typeReset" variant="outlined" compact onPress={() => resetTypography()}>
               恢复默认
             </FdButton>
           </View>

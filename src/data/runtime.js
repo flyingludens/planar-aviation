@@ -18,13 +18,6 @@ import nshManifest from '../../nsh.json'
 
 export const APP_VERSION = String(nshManifest?.version || '0.1.0')
 
-const nullProvider = {
-  async listProviders() { return [] },
-  async listModels() { return [] },
-  async resolveModelInfo() { return {} },
-  async *stream() {},
-}
-
 let settingsPathOverride
 let cachedEvents
 let cachedRuntime
@@ -117,7 +110,6 @@ export function getModelRuntime() {
     cachedRuntime = {
       file,
       runtime: createModelRuntime({
-        host: nullProvider,
         settingsFile: file,
         ...(runtimeFetch === undefined ? {} : { fetchImpl: runtimeFetch }),
       }),

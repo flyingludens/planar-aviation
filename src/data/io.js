@@ -130,10 +130,14 @@ export async function writeFileAtomic(target, content) {
  * the line at the end; a missing file starts empty.
  */
 export async function appendLine(file, line) {
-  await ensureDir(dirname(file))
-  const previous = await readTextFile(file)
-  await writeFile(file, `${previous ?? ''}${line}`)
-  return Buffer.byteLength(line, 'utf8')
+  return serializeByKey(file, async () => {
+    await ensureDir(dirname(file))
+    const previous = await readTextFile(file)
+    const body = String(line)
+    const suffix = body.endsWith('\n') ? body : `${body}\n`
+    await writeFileAtomic(file, `${previous ?? ''}${suffix}`)
+    return Buffer.byteLength(suffix, 'utf8')
+  })
 }
 
 /**
@@ -143,6 +147,29 @@ export async function appendLine(file, line) {
  */
 export async function listDir(path) {
   return orUndefined(() => readdir(path, { withFileTypes: true }))
+}
+
+/**
+ * Copy every regular file and subdirectory from fromDir into an already-existing toDir.
+ * Binary-safe (readBytesFile + writeFile) so portraits and attachments copy byte-for-byte;
+ * skips transient `.tmp-*` atomic-write scratch files.
+ */
+export async function copyDirContents(fromDir, toDir) {
+  const entries = await listDir(fromDir)
+  if (entries === undefined) throw new Error(`读不了目录：${fromDir}`)
+  for (const entry of entries) {
+    const name = String(entry.name ?? '')
+    if (name === '' || name.startsWith('.tmp-')) continue
+    const src = join(fromDir, name)
+    const dst = join(toDir, name)
+    if (entry.isDirectory()) {
+      await ensureDir(dst)
+      await copyDirContents(src, dst)
+    } else {
+      const bytes = await readBytesFile(src)
+      if (bytes !== undefined) await writeFile(dst, bytes)
+    }
+  }
 }
 
 /** Rename — a move within a volume, which is also how an atomic write lands. */

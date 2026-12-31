@@ -3,7 +3,7 @@
  *
  * 布局与原版 board.css.js .st-mosaic-board 一致：标题行（40 高、下距 8）固定在上，提案审查区紧贴标题下方固定可见；
  * 检查/梳理/写入的错误与提示统一走底部发丝线思考位（不在这里重复画）。画布吃剩余高度，连线与点阵按画布实测宽高 1:1 绘制。
- * 卡片悬停右上角 ⋯ 菜单的「删除」交由外层统一弹 deleteCardDialog 确认后再删。
+ * 关系网画布卡片不挂右上角菜单按钮，点卡片查看详情；编辑/删除在画廊卡或详情内入口处理。
  */
 import type {
   GestureResponderEvent,
@@ -16,8 +16,7 @@ import type {
 import { dotGridUri } from "../canvas-svgs";
 import { View, Scroll, Image, Text, keymap, signal, cleanup, AnimatedValue, effect, untracked } from "nsh";
 import { FdButton, FdSelect } from "fang-material-style-nsh";
-import { ActionMenu } from "../ui-buttons";
-import { CANVAS_PLATE_BG, CANVAS_POPOVER_BG, cardHoverBorderGradient, cardHoverShadow , isLightPalette } from "../ui-tokens";
+import { CANVAS_PLATE_BG, CANVAS_POPOVER_BG, cardHoverBorderGradient, cardHoverShadow, cardRestShadow, isLightPalette } from "../ui-tokens";
 import { AppInput } from "../app-input";
 import {
   ACCENT,
@@ -32,7 +31,8 @@ import {
 import { NewCardButton } from "./NewCardDialog";
 import { createBoardSpotMotion, type SpotPoint } from "./board-spot-motion";
 import { BoardPageHeader } from "./BoardPageHeader";
-import { PIN_URI, ARROW_URI, ARROW_SELECTED_URI } from "../canvas-svgs";
+import { PIN_URI, resolveBoardArrowUri } from "../canvas-svgs";
+import { ActionButton } from "../ui-buttons";
 import {
   boardSpots,
   computeEdgeSpecs,
@@ -85,7 +85,6 @@ import {
   runMosaicRelate,
   notify,
   readPortrait,
-  removeBoardEntity,
   updateMosaic,
   boardViewport,
   setBoardViewport,
@@ -107,7 +106,11 @@ export function RelationsPage(props: {
   const nameEdits = signal<Record<number, string>>({});
   const portraitUris = signal<Record<string, string>>({});
   const hoveredCard = signal<string>("");
-  const menuOpen = signal<string>("");
+  // 箭头实时跟随当前调色板线色与选中色，且随 isLightPalette 信号重算
+  const arrowSrc = (picked: boolean): string => {
+    isLightPalette();
+    return resolveBoardArrowUri(picked);
+  };
   const pickedEdge = signal<string>("");
   /** 每张卡的平滑显示位置信号（在卡片 Each 所有者作用域内创建），卡片、图钉与连线共用。 */
   const spotMotions = new Map<string, () => SpotPoint>();
@@ -555,22 +558,21 @@ export function RelationsPage(props: {
             </View>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexShrink: 0 }}>
               <If when={hasChangeLeft()}>
-                <FdButton
+                <ActionButton
                   testID="proposal-accept-all"
                   variant="text"
-                  compact
                   onPress={() => {
                     const total = (proposal()?.changes ?? []).length;
                     for (let i = 0; i < total; i += 1) setBoardDecision(i, "accepted");
                   }}
                 >
                   全部采纳
-                </FdButton>
+                </ActionButton>
               </If>
               <If when={hasAccepted()}>
-                <FdButton testID="proposal-apply" variant="filled" compact disabled={boardBusy()} onPress={apply}>
+                <ActionButton testID="proposal-apply" variant="filled" disabled={boardBusy()} onPress={apply}>
                   写入
-                </FdButton>
+                </ActionButton>
               </If>
             </View>
           </View>
@@ -729,26 +731,29 @@ export function RelationsPage(props: {
           <Each of={edgeSpecs()} key={(s: any) => s.key}>
             {(s: any) => {
               const wireW = () => (pickedEdge() === s().key ? BOARD_THREAD_PICKED_W : BOARD_THREAD_W);
-              const wireLen = () => Math.hypot(s().end.x - s().start.x, s().end.y - s().start.y);
               const picked = () => pickedEdge() === s().key;
               return (
                 <>
-                  <View
-                    testID={`boardWire-${s().key}`}
-                    style={{
-                      position: "absolute",
-                      left: s().start.x,
-                      top: s().start.y - wireW() / 2,
-                      width: wireLen(),
-                      height: wireW(),
-                      backgroundColor: picked() ? BOARD_THREAD_SELECTED_COLOR : BOARD_THREAD_COLOR,
-                      borderRadius: wireW() / 2,
-                      transform: [{ rotate: `${s().angle}deg` }],
-                      transformOrigin: "left center",
-                      pointerEvents: "none",
-                      zIndex: picked() ? 3 : 2,
-                    }}
-                  />
+                  <Each of={s().wireSegments} key={(w: any) => `${s().key}-w${w.i}`}>
+                    {(w: any) => (
+                      <View
+                        testID={w().i === 0 ? `boardWire-${s().key}` : `boardWire-${s().key}-p${w().i}`}
+                        style={{
+                          position: "absolute",
+                          left: w().x1,
+                          top: w().y1 - wireW() / 2,
+                          width: w().length,
+                          height: wireW(),
+                          backgroundColor: picked() ? BOARD_THREAD_SELECTED_COLOR : BOARD_THREAD_COLOR,
+                          borderRadius: wireW() / 2,
+                          transform: [{ rotate: `${w().angle}deg` }],
+                          transformOrigin: "left center",
+                          pointerEvents: "none",
+                          zIndex: picked() ? 3 : 2,
+                        }}
+                      />
+                    )}
+                  </Each>
                   <View
                     testID={`boardArrow-${s().key}`}
                     style={{
@@ -760,10 +765,10 @@ export function RelationsPage(props: {
                       transform: [{ rotate: `${s().angle}deg` }],
                       transformOrigin: "center center",
                       pointerEvents: "none",
-                      zIndex: picked() ? 3 : 2,
+                      zIndex: picked() ? 9 : 8,
                     }}
                   >
-                    <Image accessibilityElementsHidden src={picked() ? ARROW_SELECTED_URI : ARROW_URI} style={{ width: 20, height: 20, pointerEvents: "none" }} />
+                    <Image accessibilityElementsHidden src={arrowSrc(picked())} style={{ width: 20, height: 20, pointerEvents: "none" }} />
                   </View>
                 </>
               );
@@ -791,11 +796,6 @@ export function RelationsPage(props: {
                 const zoom = viewport().zoom;
                 finishDrag(id(), e.translation.x / zoom, e.translation.y / zoom, e.cancelled);
               };
-              const onDeleteCard = () => {
-                const target = card();
-                if (typeof props.onDelete === "function") props.onDelete(target);
-                else removeBoardEntity(String(target.id));
-              };
               return (
                 <View
                   testID={`boardNode-${card().id}`}
@@ -822,7 +822,7 @@ export function RelationsPage(props: {
                     padding: 1,
                     backgroundColor: (isHovered() || dragging()) && isLightPalette() ? "transparent" : ((isHovered() || dragging()) ? "rgba(242,242,243,0.32)" : CANVAS_CARD_EDGE),
                     backgroundImage: isHovered() || dragging() ? (isLightPalette() ? cardHoverBorderGradient() : "none") : "none",
-                    boxShadow: isLightPalette() && (isHovered() || dragging()) ? cardHoverShadow() : undefined,
+                    boxShadow: isHovered() || dragging() ? cardHoverShadow() : cardRestShadow(),
                     borderRadius: CANVAS_CARD_RADIUS,
                     overflow: "hidden",
                     cursor: dragging() ? "grabbing" : "pointer",
@@ -884,18 +884,6 @@ export function RelationsPage(props: {
                       {card().kind === "character" ? String(card().role || "未命名") : String(card().summary || kindLabelOf(card().kind))}
                     </Text>
                   </View>
-                  <ActionMenu
-                    triggerTestID={`cardMenu-${card().id}`}
-                    triggerLabel="更多操作"
-                    open={menuOpen() === id()}
-                    onOpenChange={({ open: next }: { open: boolean }) => menuOpen.set(next ? id() : "")}
-                    triggerOpacity={isHovered() || menuOpen() === id() ? 1 : 0}
-                    style={{ position: "absolute", top: 8, right: 8, zIndex: 3 }}
-                    items={[
-                      { label: "编辑", testID: `cardEdit-${card().id}`, onSelect: () => props.onInspect(card()) },
-                      { label: "删除", testID: `cardDelete-${card().id}`, danger: true, onSelect: onDeleteCard },
-                    ]}
-                  />
                   </View>
 
                 </View>
@@ -907,6 +895,7 @@ export function RelationsPage(props: {
           <Each of={hiddenDashBars(edgeSpecs())} key={(bar: any) => bar.key}>
             {(bar: any) => (
               <View
+                testID={`boardDash-${bar().key}`}
                 style={{
                   position: "absolute",
                   left: bar().cx - bar().length / 2,

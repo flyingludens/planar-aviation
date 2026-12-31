@@ -2,12 +2,12 @@
  * 新建书弹窗：统一无标题窗口 TitlelessWindow + 默认紧凑 AppInput + FdButton，保留原有 testID 与打开/取消/创建行为。
  */
 import type { JSX } from "nsh";
-import { Text, View, effect, signal, untracked } from "nsh";
-import { FdButton } from "fang-material-style-nsh";
+import { View, effect, signal, untracked } from "nsh";
 import { AppInput } from "./app-input";
-import { TitlelessWindow } from "./TitlelessWindow";
+import { CompactFormDialog } from "./CompactFormDialog";
+import { ActionButton } from "./ui-buttons";
 import { createBook, notify, openBook, openDirectory, pickDirectory } from "../store";
-import { FONT_SM, INK_PRIMARY, LH_SM, SPACE_3, SPACE_4, UI_FONT } from "./ui-tokens";
+import { DialogBodyText, DialogField } from "./dialog-typography";
 
 export interface NewBookDialogProps {
   /** 是否打开。 */
@@ -80,16 +80,28 @@ export function NewBookDialog(props: NewBookDialogProps): JSX.Element {
   };
 
   return (
-    <TitlelessWindow
+    <CompactFormDialog
       id="dialog-new-book"
       testID="newBookDialog"
       open={props.open ?? true}
       title="新建一本书"
-      width={380}
-      height={188}
-      onClose={close}
+      width={400}
+      initialHeight={230}
+      cancelTestID="newBookCancel"
+      confirmTestID="newBookDialogSubmit"
+      confirmLabel="创建"
+      confirmAccessibilityLabel="创建"
+      confirmDisabled={draft().trim() === ""}
+      busy={busy()}
+      onCancel={close}
+      onConfirm={() => { void create(); }}
+      leftAction={
+        <ActionButton testID="newBookOpen" accessibilityLabel="打开" variant="text" disabled={busy()} onPress={openExisting}>
+          打开
+        </ActionButton>
+      }
     >
-      <View style={{ width: "100%", flexDirection: "column", gap: SPACE_4, minWidth: 0 }}>
+      <DialogField label="书名">
         <AppInput
           testID="newBookTitle"
           value={draft()}
@@ -99,33 +111,14 @@ export function NewBookDialog(props: NewBookDialogProps): JSX.Element {
           accessibilityLabel="书名"
           autoFocus
           disabled={busy()}
+          class="w-full min-w-0"
         />
-        <If when={error() !== ""}>
-          <View testID="newBookError" role="alert" style={{ minHeight: LH_SM }}>
-            <Text style={{ fontFamily: UI_FONT, fontSize: FONT_SM, lineHeight: LH_SM, color: INK_PRIMARY }}>{error()}</Text>
-          </View>
-        </If>
-        <View style={{ width: "100%", flexDirection: "row", alignItems: "center", gap: SPACE_3 }}>
-          <View style={{ flex: 1 }} />
-          <FdButton testID="newBookOpen" accessibilityLabel="打开" variant="text" disabled={busy()} onPress={openExisting}>
-            打开
-          </FdButton>
-          <FdButton testID="newBookCancel" accessibilityLabel="取消" variant="text" disabled={busy()} onPress={close}>
-            取消
-          </FdButton>
-          <View testID="newBookDialogSubmitWrap" style={{ flexShrink: 0 }}>
-            <FdButton
-              testID="newBookDialogSubmit"
-              accessibilityLabel="创建"
-              variant="filled"
-              disabled={busy() || draft().trim() === ""}
-              onPress={() => { void create(); }}
-            >
-              {busy() ? "…" : "创建"}
-            </FdButton>
-          </View>
+      </DialogField>
+      {error() !== "" ? (
+        <View testID="newBookError" role="alert">
+          <DialogBodyText>{error()}</DialogBodyText>
         </View>
-      </View>
-    </TitlelessWindow>
+      ) : null}
+    </CompactFormDialog>
   );
 }

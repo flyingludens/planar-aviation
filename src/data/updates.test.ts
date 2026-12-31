@@ -82,7 +82,9 @@ test("即使下载源忽略 signal 晚到完成，已请求取消也绝不进入
   }
 });
 
-test("applyDownloadedAppUpdate 三种安装方式路由正确，错误码翻译为指引", async () => {
+// 锚点跟随：自更新单轨化移除退出安装（installOnQuit）与代码包重启（restartToPackage），
+// 传入 mode: "quit" 或 kind: "package" 也必须归一到整包 installAndRestart。
+test("applyDownloadedAppUpdate 只走整包重启安装（quit/package 参数不触发旧分支），错误码翻译为指引", async () => {
   const calls: string[] = [];
   setUpdaterBackendForTests({
     installOnQuit: async () => { calls.push("quit"); },
@@ -91,15 +93,15 @@ test("applyDownloadedAppUpdate 三种安装方式路由正确，错误码翻译�
   });
   try {
     const a = await applyDownloadedAppUpdate({ mode: "quit" });
-    expect(a.ok && a.readyOnQuit).toBe(true);
-    const b = await applyDownloadedAppUpdate({ mode: "restart" });
+    expect(a.ok).toBe(true);
+    expect(a.readyOnQuit).toBe(false);
+    expect(a.installerOpened).toBe(true);
+    const b = await applyDownloadedAppUpdate({ mode: "restart", kind: "package" });
     expect(b.ok && b.installerOpened).toBe(true);
-    const c = await applyDownloadedAppUpdate({ kind: "package" });
-    expect(c.ok).toBe(true);
-    expect(calls).toEqual(["quit", "restart", "pkgRestart"]);
+    expect(calls).toEqual(["restart", "restart"]);
 
     setUpdaterBackendForTests({
-      installOnQuit: async () => { throw Object.assign(new Error("x"), { code: "ERR_NSH_UPDATE_NOT_DOWNLOADED" }); },
+      installAndRestart: async () => { throw Object.assign(new Error("x"), { code: "ERR_NSH_UPDATE_NOT_DOWNLOADED" }); },
     });
     const d = await applyDownloadedAppUpdate({ mode: "quit" });
     expect(d.ok).toBe(false);
@@ -109,12 +111,30 @@ test("applyDownloadedAppUpdate 三种安装方式路由正确，错误码翻译�
   }
 });
 
-test("检查更新参数去重（channel 与 url 不混传）与代码包热更识别、手动 openUrl 兜底", async () => {
+test("downloadAppUpdate 忽略 package 类型参数只下载整包", async () => {
+  const calls: string[] = [];
+  setUpdaterBackendForTests({
+    downloadUpdate: async () => { calls.push("app"); },
+    downloadPackage: async () => { calls.push("pkg"); },
+  });
+  try {
+    const r = await downloadAppUpdate({ kind: "package" });
+    expect(r.ok).toBe(true);
+    expect(calls).toEqual(["app"]);
+  } finally {
+    resetUpdaterBackendForTests();
+  }
+});
+
+// 锚点跟随：自更新单轨化移除代码包热更第二轨，shell.packages=true 且整包无更新时
+// 不得再调 checkForPackage，必须直接返回 newer=false。
+test("检查更新参数去重（channel 与 url 不混传）、不再检查代码包热更、手动 openUrl 兜底", async () => {
   const seenOpts: any[] = [];
+  let pkgChecks = 0;
   setUpdaterBackendForTests({
     shellInfo: () => ({ version: "0.1.0", build: 3, nshVersion: "0.11.0", packages: true }),
     checkForUpdate: async (opts: any) => { seenOpts.push(opts); return null; },
-    checkForPackage: async () => ({ version: "0.2.0", build: 5, notes: "热更代码包", size: 2048 }),
+    checkForPackage: async () => { pkgChecks += 1; return { version: "0.2.0", build: 5, notes: "热更代码包", size: 2048 }; },
   });
   try {
     const r = await checkAppUpdate({ url: "https://feed.example.com/manifest.json", channel: "beta" });
@@ -122,11 +142,25 @@ test("检查更新参数去重（channel 与 url 不混传）与代码包热更�
     expect(seenOpts[0].channel).toBe("beta");
     expect(seenOpts[0].url).toBeUndefined();
     expect(seenOpts[0].locale).toBe("zh-CN");
-    expect(r.kind).toBe("package");
-    expect(r.newer).toBe(true);
-    expect(r.canInstall).toBe(true);
-    expect(r.latest).toBe("0.2.0");
+    expect(pkgChecks).toBe(0);
+    expect(r.kind).toBe("none");
+    expect(r.newer).toBe(false);
+    expect(r.canInstall).toBe(false);
+    expect(r.latest).toBe(null);
     expect(r.current).toBe("0.1.0");
+  } finally {
+    resetUpdaterBackendForTests();
+  }
+
+  setUpdaterBackendForTests({
+    shellInfo: () => ({ version: "0.1.0", packages: true }),
+    checkForUpdate: async () => ({ version: "0.3.0", canInstall: true, shell: true, url: "https://example.com/app.dmg" }),
+  });
+  try {
+    const full = await checkAppUpdate();
+    expect(full.newer).toBe(true);
+    expect(full.latest).toBe("0.3.0");
+    expect(full.shellOnly).toBe(true);
   } finally {
     resetUpdaterBackendForTests();
   }

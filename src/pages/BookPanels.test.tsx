@@ -311,7 +311,7 @@ test("问答插入正文：先生成底部 dock 提案卡供确认，确认前�
     await app.waitUntil(() => String(app.value("id:codeLayerEditor") ?? "").includes("地底龙脉断了。"));
     // 原版保存钮在目录抽屉底部 rail-save，点它落盘。
     await pressRailTool(app, "rail-save");
-    await waitForDisk("接受提案后正文落盘", async () => String(await readTextFile(seeded.manuscriptFile)).includes("地底龙脉断了。"));
+    await waitForDisk("接受提案后正文落盘", async () => String(await readTextFile(seeded.bookFile)).includes("地底龙脉断了。"));
   } finally {
     await removePath(home, { recursive: true, force: true });
   }
@@ -348,7 +348,7 @@ test("快照与回滚：调查板版本书签存快照（无输入框）、回�
     await app.clear("id:codeLayerEditor");
     await app.type("id:codeLayerEditor", "第二版改动正文");
     await pressRailTool(app, "rail-save");
-    await waitForDisk("第二版正文落盘", async () => String(await readTextFile(seeded.manuscriptFile)).includes("第二版改动正文"));
+    await waitForDisk("第二版正文落盘", async () => String(await readTextFile(seeded.bookFile)).includes("第二版改动正文"));
 
     await app.press("id:writeBoardOpen");
     await app.waitFor("id:boardTab-versions");
@@ -357,7 +357,7 @@ test("快照与回滚：调查板版本书签存快照（无输入框）、回�
     await app.press(`id:snapshotRestore-${snapId}`);
     await app.waitFor("id:versionRestoreConfirmDialog");
     expect(await sourceValue(app)).toBe("第二版改动正文");
-    expect(String(await readTextFile(seeded.manuscriptFile))).toContain("第二版改动正文");
+    expect(String(await readTextFile(seeded.bookFile))).toContain("第二版改动正文");
 
     await app.press("id:versionRestoreConfirmDialogCancel");
     await app.waitFor(`id:snapshotRestore-${snapId}`);
@@ -366,7 +366,7 @@ test("快照与回滚：调查板版本书签存快照（无输入框）、回�
     await app.press("id:versionRestoreConfirmDialogConfirm");
     await app.waitUntil(() => !app.shows("id:versionRestoreConfirmDialog"));
     expect(await sourceValue(app)).toBe("第一版正文");
-    await waitForDisk("回滚后磁盘正文恢复", async () => String(await readTextFile(seeded.manuscriptFile)).includes("第一版正文"));
+    await waitForDisk("回滚后磁盘正文恢复", async () => String(await readTextFile(seeded.bookFile)).includes("第一版正文"));
 
     await waitForDisk("生成回滚前自动备份", async () => {
       snaps = await listSnapshotRecords(seeded.snapshotsDir);
@@ -409,17 +409,21 @@ test("导出 Markdown：走目录「导出」弹出导出书籍弹窗，非法�
     await app.press("id:exportConfirm");
     await app.waitUntil(() => app.texts().some((t: string) => t.includes("文件名不能带路径。")));
 
-    // 位置默认是主目录（homedir）；改成「书籍目录」下拉项所在目录通过 exportBrowse 选择器验证。
+    // 需求更新（位置下拉显示常见系统目录）：下拉项为桌面/文稿/下载，选「桌面」导出到测试假 home 的 Desktop。
+    const downloadDir = join(home, "Downloads");
+    await ensureDir(downloadDir);
     await app.press("id:exportPlaceSelect");
-    await app.waitFor("text:书籍目录");
-    await app.press("text:书籍目录");
+    await app.waitFor("text:桌面");
+    expect(app.texts()).toContain("文稿");
+    expect(app.texts()).not.toContain("主目录");
+    expect(app.texts()).not.toContain("书籍目录");
+    await app.press("text:下载");
     await app.clear("id:exportNameInput");
     await app.type("id:exportNameInput", "我的导出.md");
     await app.press("id:exportConfirm");
     await app.waitUntil(() => !app.shows("id:exportConfirm"));
-    const bookDirPath = join(seeded.libDir, seeded.folder);
-    await waitForDisk("导出文件写出到书籍目录", async () => pathExists(join(bookDirPath, "我的导出.md")));
-    const exported = String(await readTextFile(join(bookDirPath, "我的导出.md")));
+    await waitForDisk("导出文件写出到下载目录", async () => pathExists(join(downloadDir, "我的导出.md")));
+    const exported = String(await readTextFile(join(downloadDir, "我的导出.md")));
     expect(exported).toContain("旧磁盘正文");
   } finally {
     await removePath(home, { recursive: true, force: true });
