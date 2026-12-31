@@ -7,16 +7,10 @@
 import type { JSX } from "nsh";
 import { Image, Scroll, Text, View, effect, signal, untracked } from "nsh";
 import { FdSidebar } from "fang-material-style-nsh";
-import {
-  closeSettingsPage,
-  loadContext,
-  loadModelsPage,
-  notice,
-  picker,
-  setSettingsSection,
-  settingsSection,
-} from "../store";
-import type { SettingsSection } from "../store";
+import { closeSettingsPage, notice, picker, setSettingsSection, settingsSection } from "../store/ui";
+import { loadContext } from "../store/book";
+import { loadModelsPage } from "../store/ai";
+import type { SettingsSection } from "../store/base";
 import { GeneralSettingsPanel } from "../components/settings/GeneralSettingsPanel";
 import { TypographySettingsPanel } from "../components/settings/TypographySettingsPanel";
 import { ShortcutsSettingsPanel } from "../components/settings/ShortcutsSettingsPanel";

@@ -27,7 +27,9 @@ import {
   PRINT_WELL,
   PRINT_WELL_SHADOW,
 } from "./board-layout";
-import { book, cardStyle, readPortrait } from "../../store";
+import { cardStyle } from "../../store/ui";
+import { book } from "../../store/book";
+import { readPortrait } from "../../store/ai";
 
 const HOLD_RELATION_KIND = "持有";
 

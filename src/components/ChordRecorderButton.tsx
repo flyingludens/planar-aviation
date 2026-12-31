@@ -9,8 +9,8 @@
 import type { JSX } from "nsh";
 import { Text, View, keymap, signal } from "nsh";
 import { FdButton } from "fang-material-style-nsh";
-import type { ChordShape } from "../store";
-import { stopPolishIfRunning } from "../store";
+import type { ChordShape } from "../store/base";
+import { stopPolishIfRunning } from "../store/ai";
 
 const BASE_KEYS = [
   ..."abcdefghijklmnopqrstuvwxyz0123456789".split(""),

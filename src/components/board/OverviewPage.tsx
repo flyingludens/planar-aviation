@@ -9,13 +9,9 @@ import { TitlelessWindow } from "../TitlelessWindow";
 import { ERROR, FONT_MD, INK_PRIMARY, INK_SECONDARY, INK_TERTIARY, UI_FONT } from "../ui-tokens";
 import { BoardPageHeader } from "./BoardPageHeader";
 import { DETAIL_PANEL_BG, DETAIL_PANEL_RADIUS } from "./board-layout";
-import {
-  book,
-  refreshOverview,
-  fetchManuscript,
-  runConsistencyCheck,
-  updateNodeSummary,
-} from "../../store";
+import { fetchManuscript } from "../../store/save";
+import { book, refreshOverview, updateNodeSummary } from "../../store/book";
+import { runConsistencyCheck } from "../../store/ai";
 
 const ISSUE_KIND_LABELS: Record<string, string> = {
   name: "名称",

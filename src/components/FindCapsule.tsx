@@ -6,21 +6,9 @@
 import type { JSX } from "nsh";
 import { Image, Text, View, cleanup, effect, reduceMotion, signal, untracked } from "nsh";
 import { Button, Input } from "nsh/base";
-import {
-  closeFind,
-  stopPolishIfRunning,
-  workspaceText,
-  isCodeLayerOpen,
-  workspaceCodeFormat,
-  workspaceLevelRenderSource,
-  findHitIndex,
-  findOpen,
-  findQuery,
-  openFind,
-  setEditorSelection,
-  setFindHitIndex,
-  setFindQuery,
-} from "../store";
+import { closeFind, isCodeLayerOpen, findHitIndex, findOpen, findQuery, openFind, setEditorSelection, setFindHitIndex, setFindQuery } from "../store/ui";
+import { workspaceText, workspaceCodeFormat, workspaceLevelRenderSource } from "../store/book";
+import { stopPolishIfRunning } from "../store/ai";
 import { activeExpandable, clearExpandable, requestExpandable } from "../../ui/expandable-coordinator";
 import { findMatches } from "./editor-constants";
 import { editorRef } from "./editor-ref";

@@ -5,18 +5,9 @@
 import type { JSX } from "nsh";
 import { Text, View, signal } from "nsh";
 import { FdButton } from "fang-material-style-nsh";
-import {
-  appearanceMode,
-  setAppearanceMode,
-  autoSaveMs,
-  cardStyle,
-  library,
-  notify,
-  pickDirectory,
-  setAutoSaveMs,
-  setCardStyle,
-  setLibrary,
-} from "../../store";
+import { notify } from "../../store/base";
+import { appearanceMode, setAppearanceMode, autoSaveMs, cardStyle, setAutoSaveMs, setCardStyle } from "../../store/ui";
+import { library, pickDirectory, setLibrary } from "../../store/book";
 import { AppText } from "../AppText";
 import { CompactSegmented } from "../CompactSegmented";
 import {

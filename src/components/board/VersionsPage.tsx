@@ -8,7 +8,7 @@ import { INK_PRIMARY, INK_SECONDARY, INK_TERTIARY } from "../ui-tokens";
 import { BoardPageHeader } from "./BoardPageHeader";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { timeOf } from "./board-shared";
-import { snapshots, loadSnapshots, saveSnapshot, restoreSnapshot } from "../../store";
+import { snapshots, loadSnapshots, saveSnapshot, restoreSnapshot } from "../../store/save";
 
 export function VersionsPage(): JSX.Element {
   const busy = signal(false);

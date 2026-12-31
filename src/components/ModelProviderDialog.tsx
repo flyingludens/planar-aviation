@@ -34,7 +34,7 @@ import {
   WARN,
   UI_FONT,
 } from "./ui-tokens";
-import { providerModels, saveProvider, testProvider } from "../store";
+import { providerModels, saveProvider, testProvider } from "../store/ai";
 
 export interface EditableProvider {
   id: string;

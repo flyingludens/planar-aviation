@@ -10,7 +10,8 @@ import { AppInput } from "./app-input";
 import { TitlelessWindow } from "./TitlelessWindow";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { ActionButton } from "./ui-buttons";
-import { book, closePanelIf, noteDraftText, setNoteDraftText, updateNotes, panel } from "../store";
+import { closePanelIf, noteDraftText, setNoteDraftText, panel } from "../store/ui";
+import { book, updateNotes } from "../store/book";
 import { FILL_HOVER, FILL_SELECTED, FONT_MD, FONT_SM, INK_PRIMARY, INK_TERTIARY, LH_MD, LH_SM, SPACE_3, STATE_TRANSITION, UI_FONT, cardHoverShadow, cardRestShadow } from "./ui-tokens";
 
 export const NOTE_ROW_H = 52;

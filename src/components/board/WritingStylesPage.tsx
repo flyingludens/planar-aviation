@@ -11,15 +11,7 @@ import { DLG_HINT_WRAP_STYLE, DLG_INLINE_ROW_STYLE, DLG_STACK_COMPACT_STYLE, Dia
 import { FONT_MD, FONT_SM, INK_PRIMARY, INK_TERTIARY, LH_MD, LH_SM, UI_FONT } from "../ui-tokens";
 import { BoardPageHeader } from "./BoardPageHeader";
 import { DETAIL_PANEL_BG, DETAIL_PANEL_RADIUS } from "./board-layout";
-import {
-  writingStyles,
-  loadWritingStyles,
-  saveWritingStyle,
-  setActiveWritingStyle,
-  generateWritingStyle,
-  pickFile,
-  readTextFileContent,
-} from "../../store";
+import { writingStyles, loadWritingStyles, saveWritingStyle, setActiveWritingStyle, generateWritingStyle, pickFile, readTextFileContent } from "../../store/book";
 
 function WritingStyleNewDialog(props: { onClose: () => void }): JSX.Element {
   const name = signal("");

@@ -8,17 +8,9 @@ import { AppInput } from "./app-input";
 import { CompactFormDialog } from "./CompactFormDialog";
 import { ActionButton } from "./ui-buttons";
 import { DLG_INLINE_ROW_STYLE, DialogBodyText, DialogField } from "./dialog-typography";
-import {
-  browseDirectory,
-  closePanel,
-  closeSaveAs,
-  exportBook,
-  exportBookPdf,
-  panel,
-  pickDirectory,
-  prepareExport,
-  saveAs,
-} from "../store";
+import { browseDirectory, closePanel, panel } from "../store/ui";
+import { closeSaveAs, exportBook, exportBookPdf, prepareExport, saveAs } from "../store/save";
+import { pickDirectory } from "../store/book";
 
 const joinPath = (base: string, tail: string): string => {
   const b = base.replace(/\/+$/, "");

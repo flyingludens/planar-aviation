@@ -1,10 +1,9 @@
 import { expect, test } from "nsh/test";
 import { join } from "path";
 import { randomUUID } from "crypto";
-import {
-  activeDetailDepth, isCodeLayerOpen, maxWorkspaceDetailDepth, createBook, book, books, openBook,
-  selectNode, setActiveDetailDepth, openCodeLayer, workspaceLayerPieces, applyLayerRichPlainEdit, applyCodeLayerEdit, setLibrary, saveNow,
-} from "./store";
+import { activeDetailDepth, isCodeLayerOpen, maxWorkspaceDetailDepth, selectNode, setActiveDetailDepth, openCodeLayer } from "./store/ui";
+import { saveNow } from "./store/save";
+import { createBook, book, books, openBook, workspaceLayerPieces, applyLayerRichPlainEdit, applyCodeLayerEdit, setLibrary } from "./store/book";
 import { piecesPlainText } from "../domain/detail-layers.js";
 import { buildLayerRichBlocks, blocksExpectedPlain, locateSegmentsInPlain } from "../domain/layer-rich-blocks.js";
 import { setRuntimeSettingsPath, resetRuntimeSettingsPath } from "./data/runtime.js";

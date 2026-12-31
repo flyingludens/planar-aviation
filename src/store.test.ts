@@ -1,10 +1,9 @@
 import { expect, test } from "nsh/test";
 import { join } from "path";
 import { randomUUID } from "crypto";
-import {
-  addNode, book, books, closeBook, createBook, currentFolder, lastError, library,
-  openBook, openDirectory, saveNow, screen, setLibrary, updateNodeText,
-} from "./store";
+import { screen } from "./store/ui";
+import { saveNow } from "./store/save";
+import { addNode, book, books, closeBook, createBook, currentFolder, lastError, library, openBook, openDirectory, setLibrary, updateNodeText } from "./store/book";
 import { resetRuntimeSettingsPath, setRuntimeSettingsPath } from "./data/runtime.js";
 import { readBook } from "./data/store.js";
 import { ensureDir, readTextFile, removePath } from "./data/io.js";

@@ -10,15 +10,7 @@
 import type { JSX } from "nsh";
 import { Image, Text, View, signal } from "nsh";
 import { Popover } from "nsh/base";
-import {
-  catalog as catalogSignalFn,
-  chat,
-  chatEfforts,
-  modelOverrides,
-  providers as providersSignalFn,
-  roleModels,
-  setModel,
-} from "../store";
+import { catalog as catalogSignalFn, chat, chatEfforts, modelOverrides, providers as providersSignalFn, roleModels, setModel } from "../store/ai";
 import {
   GLYPH_CHEVRON_DOWN,
   GLYPH_CHEVRON_RIGHT,

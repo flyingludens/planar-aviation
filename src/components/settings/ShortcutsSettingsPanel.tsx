@@ -4,13 +4,8 @@
  */
 import type { JSX } from "nsh";
 import { FdButton } from "fang-material-style-nsh";
-import {
-  chordLabelMac,
-  chordsResolved,
-  resetAllChords,
-  setChord,
-} from "../../store";
-import type { GestureName } from "../../store";
+import { chordLabelMac, chordsResolved, resetAllChords, setChord } from "../../store/ui";
+import type { GestureName } from "../../store/base";
 import { ChordRecorderButton } from "../ChordRecorderButton";
 import { SettingsGroup, SettingsPanelColumn, SettingsRow, SETTINGS_ROW_H } from "./settings-panel";
 import { View } from "nsh";

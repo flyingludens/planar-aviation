@@ -1,23 +1,9 @@
 import { View, host, mount } from "nsh";
 import { Application, Menu, Window, isAvailable, windows } from "nsh/desktop";
-import {
-  acceptProposal,
-  book,
-  closeSettingsPage,
-  closeModelCard,
-  closePanel,
-  closeRail,
-  currentFolder,
-  picker,
-  refreshBooks,
-  refreshModels,
-  runReview,
-  manualSave,
-  screen,
-  settingsOpen,
-  showWelcome,
-  paletteEpoch,
-} from "./src/store";
+import { closeSettingsPage, closeModelCard, closePanel, closeRail, picker, screen, settingsOpen, showWelcome, paletteEpoch } from "./src/store/ui";
+import { manualSave, syncExternalBookChanges } from "./src/store/save";
+import { book, currentFolder, refreshBooks } from "./src/store/book";
+import { acceptProposal, refreshModels, runReview } from "./src/store/ai";
 import { themeFadeValue } from "./src/theme-motion";
 import { ShelfPage } from "./src/pages/ShelfPage";
 import { WelcomePage } from "./src/pages/WelcomePage";
@@ -84,6 +70,7 @@ Menu.setApplicationMenu([
 
 // 点 Dock 图标或重新激活时聚焦已有主窗口，不新建窗口。
 Application.on("reopen", () => {
+  void syncExternalBookChanges();
   const main = windows().find((candidate) => candidate.main) ?? windows()[0];
   if (main === undefined) return;
   main.show();
@@ -118,7 +105,7 @@ function App() {
   return (
     <>
       <If when={isAvailable || !settingsOpen()}>
-        <Window id="main" titleBar={MAIN_WINDOW_TITLE_BAR}>
+        <Window id="main" titleBar={MAIN_WINDOW_TITLE_BAR} onFocusChange={({ focused }) => { if (focused) void syncExternalBookChanges(); }}>
           <View
             testID="mainThemeSurface"
             style={{ flex: 1, width: "100%", minWidth: 0, minHeight: 0, opacity: themeFadeValue() }}

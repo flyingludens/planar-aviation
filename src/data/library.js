@@ -7,6 +7,8 @@ import {
   ANSWER_LIMIT,
   bookDir,
   createBook as createBookOnDisk,
+  currentToken,
+  readBookOnOpen,
   deleteAnswer as deleteAnswerOnDisk,
   deleteBook as deleteBookOnDisk,
   listAllBooks,
@@ -244,9 +246,17 @@ export async function saveBookFolderAs({ bookFolder, destDir }) {
   return { path: targetAbs, folderName: basename(targetAbs) }
 }
 
+/** 轻量读取磁盘当前 book.json 的字节哈希，供窗口聚焦时无感判断外部是否改过文件（不触发迁移写盘）。 */
+export async function peekBookToken({ bookFolder }) {
+  const library = await currentLibrary()
+  const exists = await pathExists(join(bookDir(library, bookFolder), 'book.json'))
+  return { token: await currentToken(library, bookFolder), exists }
+}
+
 export async function loadBook({ bookFolder }) {
   const library = await currentLibrary()
-  const r = await readBook(library, bookFolder)
+  // 只有打开/重新载入编辑器时才执行一次性历史迁移写盘；后台 getManuscript/createSnapshot 等纯读不写盘。
+  const r = await readBookOnOpen(library, bookFolder)
   return {
     book: r.book, existed: r.existed, recovered: r.recovered,
     token: r.token, boardToken: r.boardToken, savedAt: r.savedAt,

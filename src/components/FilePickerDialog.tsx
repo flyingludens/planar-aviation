@@ -13,7 +13,8 @@ import type { JSX } from "nsh";
 import { View, effect, signal } from "nsh";
 import { FdFilePicker } from "fang-material-style-nsh";
 import { TitlelessWindow } from "./TitlelessWindow";
-import { browseDirectory, createFolder, library, loadPlaces, picker, resolvePicker } from "../store";
+import { browseDirectory, createFolder, loadPlaces, picker } from "../store/ui";
+import { library, resolvePicker } from "../store/book";
 
 interface PickerCrumb {
   id: string;

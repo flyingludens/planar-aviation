@@ -5,7 +5,7 @@
 import type { JSX } from "nsh";
 import { Text, View, signal } from "nsh";
 import { FdButton, FdSwitch } from "fang-material-style-nsh";
-import { deleteProvider, providers, setProviderModelEnabled } from "../../store";
+import { deleteProvider, providers, setProviderModelEnabled } from "../../store/ai";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { ModelProviderDialog } from "../ModelProviderDialog";
 import type { EditableProvider } from "../ModelProviderDialog";

@@ -1,6 +1,7 @@
 /** ChapterDesk 动态快捷键注册：在 effect/onFocus 中调用并返回解绑函数，避免在渲染回调里创建不可回收的监听。 */
 import { keymap } from "nsh";
-import { chordToKeystroke, type ChordShape } from "../store";
+import type { ChordShape } from "../store/base";
+import { chordToKeystroke } from "../store/ui";
 
 const registerKeyBinding = keymap.bind.bind(keymap) as (
   keystroke: string,

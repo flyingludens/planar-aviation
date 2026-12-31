@@ -11,7 +11,7 @@ import type { JSX } from "nsh";
 import { Image, Scroll, Text, View, signal } from "nsh";
 import { Input } from "nsh/base";
 import { FdIcon } from "fang-material-style-nsh";
-import { clearScan, runCritique, runReview, scan } from "../store";
+import { clearScan, runCritique, runReview, scan } from "../store/ai";
 import { ACCENT_TINT } from "./ui-tokens";
 import { AppText } from "./AppText";
 import { AiThinkingRow, CRITIQUE_THINKING_LABELS, REVIEW_THINKING_LABELS } from "./AiThinkingRow";

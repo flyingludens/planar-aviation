@@ -14,13 +14,8 @@ import {
   timeOf,
 } from "./board-shared";
 import { DETAIL_PANEL_BG, DETAIL_PANEL_RADIUS } from "./board-layout";
-import {
-  book,
-  proposals,
-  loadProposals,
-  answerStoredProposal,
-  deleteProposal,
-} from "../../store";
+import { book, proposals, loadProposals, deleteProposal } from "../../store/book";
+import { answerStoredProposal } from "../../store/ai";
 
 function ProposalDetailBody(props: {
   row: any;

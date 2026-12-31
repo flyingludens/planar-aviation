@@ -51,17 +51,9 @@ import {
   TAB_BOOKMARK_POP,
   TAB_RAIL_PAD_Y,
 } from "./board-layout";
-import {
-  panelTab,
-  setPanelTab,
-  closePanel,
-  boardProposal,
-  boardDecisions,
-  removeBoardEntity,
-  stopPolishIfRunning,
-  panel,
-  paletteEpoch,
-} from "../../store";
+import { panelTab, setPanelTab, closePanel, panel, paletteEpoch } from "../../store/ui";
+import { removeBoardEntity } from "../../store/book";
+import { boardProposal, boardDecisions, stopPolishIfRunning } from "../../store/ai";
 
 /** 书签表：顺序与原版 tabs.js 的 MOSAIC_TABS 一致。 */
 const BOARD_TABS: { key: string; label: string }[] = [

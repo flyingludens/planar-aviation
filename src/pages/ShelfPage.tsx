@@ -6,18 +6,9 @@
 import type { JSX } from "nsh";
 import { Image, Scroll, Text, View, signal } from "nsh";
 import { FdButton, FdSwitch, FdTextField } from "fang-material-style-nsh";
-import {
-  book,
-  books,
-  currentFolder,
-  deleteBook,
-  notice,
-  notify,
-  openBook,
-  openWrite,
-  rememberedBook,
-  renameBook,
-} from "../store";
+import { notify } from "../store/base";
+import { notice, openWrite } from "../store/ui";
+import { book, books, currentFolder, deleteBook, openBook, rememberedBook, renameBook } from "../store/book";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { ShelfNewBookButton } from "../../ui/ShelfNewBookButton";
 import { NewBookDialog } from "../components/NewBookDialog";

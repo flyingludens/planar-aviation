@@ -7,7 +7,10 @@ import type { JSX } from "nsh";
 import { Clipboard, Scroll, Text, View, signal } from "nsh";
 import { FdButton, FdCard, FdSegmented, FdSelect } from "fang-material-style-nsh";
 import { ActionButton } from "./ui-buttons";
-import { answers, answersError, closePanelIf, deleteAnswer, events, historySidebarWidth, insertFromLog, loadEvents, notify, stopPolishIfRunning } from "../store";
+import { notify } from "../store/base";
+import { closePanelIf, historySidebarWidth } from "../store/ui";
+import { answers, answersError, deleteAnswer, events, insertFromLog, loadEvents } from "../store/book";
+import { stopPolishIfRunning } from "../store/ai";
 import { SERIF_FONT } from "./serif-font";
 import { RAIL_BODY_PAD_X, RAIL_BODY_PB } from "./rail-layout";
 import {

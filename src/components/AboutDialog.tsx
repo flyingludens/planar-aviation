@@ -7,7 +7,7 @@ import { Image, Text, View } from "nsh";
 import { shellInfo } from "nsh/updater";
 import APP_ICON from "../../assets/icon.png";
 import { TitlelessWindow } from "./TitlelessWindow";
-import { closePanelIf, panel } from "../store";
+import { closePanelIf, panel } from "../store/ui";
 import { APP_VERSION } from "../data/runtime.js";
 import { FONT_MD, INK_PRIMARY, INK_SECONDARY, LH_MD, UI_FONT } from "./ui-tokens";
 

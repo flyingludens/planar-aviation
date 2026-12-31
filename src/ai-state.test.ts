@@ -1,10 +1,10 @@
 import { expect, test } from "nsh/test";
 import { join } from "path";
 import { randomUUID } from "crypto";
-import {
-  addNode, askChat, askSelection, book, books, clearEditorSelection, closeBook, createBoardEntity, createBook,
-  openBook, proposal, retryProposal, runCritique, saveNow, setEditorSelection, setLibrary, updateNodeText,
-} from "./store";
+import { clearEditorSelection, setEditorSelection } from "./store/ui";
+import { saveNow } from "./store/save";
+import { addNode, book, books, closeBook, createBoardEntity, createBook, openBook, setLibrary, updateNodeText } from "./store/book";
+import { askChat, askSelection, proposal, retryProposal, runCritique } from "./store/ai";
 import { resetRuntimeFetch, resetRuntimeSettingsPath, setRuntimeFetch, setRuntimeSettingsPath } from "./data/runtime.js";
 import { ensureDir, removePath, writeFileAtomic } from "./data/io.js";
 

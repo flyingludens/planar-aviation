@@ -3,7 +3,7 @@
  */
 import type { JSX } from "nsh";
 import { View, reduceMotion, signal } from "nsh";
-import { workspaceBlockList } from "../store";
+import { workspaceBlockList } from "../store/book";
 import { workspaceHeadingReveal } from "./rendered-markdown";
 import {
   ACCENT,

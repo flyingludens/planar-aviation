@@ -7,34 +7,11 @@
 import type { JSX } from "nsh";
 import { Image, Scroll, Text, View, signal, token } from "nsh";
 import { Button } from "nsh/base";
-import {
-  addChildNode,
-  addNode,
-  book,
-  exportFromRail,
-  notify,
-  runInlineUpdateCheck,
-  pressInlineUpdateAction,
-  inlineUpdateStatus,
-  inlineUpdateInfo,
-  inlineUpdatePercent,
-  openPanel,
-  openDirectory,
-  openShelf,
-  openStart,
-  openSettingsPage,
-  pickDirectory,
-  railOpen,
-  railSidebarWidth,
-  selectBookRoot,
-  removeNode,
-  renameNode,
-  saveNow,
-  manualSave,
-  saveBookAsCopy,
-  saving,
-  toggleRail,
-} from "../store";
+import { notify } from "../store/base";
+import { openPanel, openShelf, openStart, openSettingsPage, railOpen, railSidebarWidth, selectBookRoot, toggleRail } from "../store/ui";
+import { exportFromRail, saveNow, manualSave, saveBookAsCopy } from "../store/save";
+import { addChildNode, addNode, book, openDirectory, pickDirectory, removeNode, renameNode, saving } from "../store/book";
+import { runInlineUpdateCheck, pressInlineUpdateAction, inlineUpdateStatus, inlineUpdateInfo, inlineUpdatePercent } from "../store/update";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { RailNodeRow, nodeDisplayTitle, type TreeRow } from "./RailNodeRow";
 import { RailBookRow } from "./RailBookRow";

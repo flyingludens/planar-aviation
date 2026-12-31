@@ -4,7 +4,7 @@
  */
 import type { JSX } from "nsh";
 import { ExpandableSegmented, type ExpandableSegmentedOption } from "../../ui/ExpandableSegmented";
-import { isCodeLayerOpen, openCodeLayer, setActiveDetailDepth } from "../store";
+import { isCodeLayerOpen, openCodeLayer, setActiveDetailDepth } from "../store/ui";
 import { GLYPH_LAYERS } from "./chrome-glyphs";
 import { isLightPalette } from "./ui-tokens";
 

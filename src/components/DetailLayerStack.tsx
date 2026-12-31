@@ -7,7 +7,8 @@
 import type { JSX } from "nsh";
 import { Text, Image, View, cleanup, reduceMotion, signal } from "nsh";
 import { Tooltip } from "nsh/base";
-import { activeDetailDepth, isCodeLayerOpen, openCodeLayer, setActiveDetailDepth, workspaceNode } from "../store";
+import { activeDetailDepth, isCodeLayerOpen, openCodeLayer, setActiveDetailDepth } from "../store/ui";
+import { workspaceNode } from "../store/book";
 import { svgUri } from "./canvas-svgs";
 import { BORDER_POPOVER, FONT_SM, INK_PRIMARY, LH_SM, RADIUS_SM, SHADOW_MENU, SURFACE_POPOVER, UI_FONT, isLightPalette } from "./ui-tokens";
 

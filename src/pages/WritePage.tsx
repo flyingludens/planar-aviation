@@ -7,39 +7,11 @@
  */
 import type { JSX } from "nsh";
 import { Animated, AnimatedValue, Text, View, cleanup, effect, reduceMotion, signal, untracked } from "nsh";
-import {
-  aiBusy,
-  askContinue,
-  askSelection,
-  book,
-  chat,
-  chordLabelMac,
-  chordsResolved,
-  closePanelIf,
-  currentChapter,
-  workspaceText,
-  editorSelection,
-  historySidebarWidth,
-  HISTORY_SIDEBAR_MAX_W,
-  HISTORY_SIDEBAR_MIN_W,
-  RAIL_SIDEBAR_MAX_W,
-  RAIL_SIDEBAR_MIN_W,
-  openPanel,
-  panel,
-  polishRunning,
-  saveConflict,
-  resolveSaveConflictKeepMine,
-  resolveSaveConflictLoadDisk,
-  stopPolish,
-  railOpen,
-  railSidebarWidth,
-  saveAs,
-  selectedNodeId,
-  setHistorySidebarWidth,
-  setRailSidebarWidth,
-  toggleChatComposer,
-  toggleRail,
-} from "../store";
+import { HISTORY_SIDEBAR_MAX_W, HISTORY_SIDEBAR_MIN_W, RAIL_SIDEBAR_MAX_W, RAIL_SIDEBAR_MIN_W } from "../store/base";
+import { chordLabelMac, chordsResolved, closePanelIf, editorSelection, historySidebarWidth, openPanel, panel, railOpen, railSidebarWidth, setHistorySidebarWidth, setRailSidebarWidth, toggleRail } from "../store/ui";
+import { saveConflict, resolveSaveConflictKeepMine, resolveSaveConflictLoadDisk, saveAs } from "../store/save";
+import { book, currentChapter, workspaceText, selectedNodeId } from "../store/book";
+import { aiBusy, askContinue, askSelection, chat, polishRunning, stopPolish, toggleChatComposer } from "../store/ai";
 import {
   GLYPH_NOTES_LINE,
   GLYPH_HISTORY,
@@ -48,7 +20,8 @@ import {
 } from "../components/chrome-glyphs";
 import { AboutDialog } from "../components/AboutDialog";
 import { ChapterDesk } from "../components/ChapterDesk";
-import { BOOK_ROOT_NODE_ID, contentTitleVisible } from "../store";
+import { contentTitleVisible } from "../store/ui";
+import { BOOK_ROOT_NODE_ID } from "../store/book";
 import { headerBreadcrumbItems } from "../../domain/header-breadcrumb.js";
 import { GradientRingImage } from "../components/GradientRingImage";
 import { DARK_PANEL_BORDER } from "../components/ui-tokens";
@@ -59,7 +32,7 @@ import { HistorySidebar } from "../components/HistorySidebar";
 import { createSidebarMotion } from "../components/sidebar-motion";
 import { StatusBarPane } from "../components/StatusBarPane";
 import { ConfirmDialog } from "../components/ConfirmDialog";
-import { isUpdateRestartPromptOpen, confirmInlineUpdateRestart, dismissInlineUpdateRestart, updateRestartBusy, updateRestartError, inlineUpdateInfo } from "../store";
+import { isUpdateRestartPromptOpen, confirmInlineUpdateRestart, dismissInlineUpdateRestart, updateRestartBusy, updateRestartError, inlineUpdateInfo } from "../store/update";
 import { ERROR } from "../components/ui-tokens";
 import { BoardSheet } from "../components/board/BoardSheet";
 import { AppButton, IconButton, TitleBarButton } from "../components/ui-buttons";

@@ -5,12 +5,7 @@
 import type { JSX } from "nsh";
 import { Text, View, effect, signal, untracked } from "nsh";
 import { FdSelect } from "fang-material-style-nsh";
-import {
-  imageSettings,
-  loadImageModels,
-  providers,
-  setImage,
-} from "../../store";
+import { imageSettings, loadImageModels, providers, setImage } from "../../store/ai";
 import { AGNES_IMAGE_MODEL } from "../../data/agnes.js";
 import { CompactSegmented } from "../CompactSegmented";
 import {

@@ -115,12 +115,13 @@ export function serializeBook(book) {
   // Accept either an already-normalized book or a raw one; normalizing twice is wasted work and
   // would quietly re-run id de-duplication.
   const normalized = Array.isArray(book.chapters) && Array.isArray(book.nodes) ? book : normalizeBook(book)
-  // `chapters` is derived; `mosaic` and `notes` have their own files. All three are excluded
-  // here so this file is only ever the manuscript — one fact, one place.
-  const { chapters, mosaic, notes, ...rest } = normalized
+  // `chapters` is derived; `mosaic` and `notes` and snapshots each have their own files or directories.
+  // They are excluded here so book.json is only ever the manuscript manifest — one fact, one place.
+  const { chapters, mosaic, notes, snapshots, ...rest } = normalized
   void chapters
   void mosaic
   void notes
+  void snapshots
   return JSON.stringify(rest, null, 2)
 }
 
@@ -141,7 +142,7 @@ function staleBook(what) {
 }
 
 /** Token of the bytes currently on disk, or NO_BOOK_TOKEN when there is no book yet. */
-async function currentToken(library, folder) {
+export async function currentToken(library, folder) {
   const dir = bookDir(library, folder)
   const file = bookPath(library, folder)
   assertInside(dir, file)
@@ -318,7 +319,7 @@ async function migrateSharedWritingStylesOnOpen(library, sharedStylesText, legac
 
 /**
  * Open-time, one-off legacy migration writes for a book that already parsed cleanly. Pure reads
- * (listBooks, shelf listing) do not call this: only readBook triggers migration on open.
+ * (listBooks, shelf listing) and readBook (pure read) do not call this: only readBookOnOpen triggers it.
  *
  * Migrates inline notes to notes.json, an inline mosaic board to mosaic.json, and stamps a missing
  * book id into book.json — always flushing mosaic.json before rewriting book.json, because
@@ -372,7 +373,20 @@ async function migrateLegacyBookOnOpen({ library, folder, file, text, parsed, bo
   }
 }
 
-export async function readBook(library, folder) {
+/**
+ * 纯读取一本书：只从磁盘拼出内存视图，不做任何写盘、迁移写回或损坏修复覆盖。
+ * AI 组上下文、导出、冲突比对等后台读取都走这里，不会顺带改写用户文件。
+ */
+export function readBook(library, folder) {
+  return readBookCore(library, folder, false)
+}
+
+/** 打开书时的读取：在 readBook 纯读基础上执行一次性旧格式迁移写盘与损坏文件 .bak 备份修复。 */
+export function readBookOnOpen(library, folder) {
+  return readBookCore(library, folder, true)
+}
+
+async function readBookCore(library, folder, allowWrites) {
   const dir = bookDir(library, folder)
   const file = bookPath(library, folder)
   const mosaicFile = mosaicPath(library, folder)
@@ -390,12 +404,12 @@ export async function readBook(library, folder) {
   const sharedStylesText = await readTextFile(writingStylesPath(library))
   const legacyStylesText = sharedStylesText === undefined
     ? await readTextFile(legacyWritingStylesFile) : undefined
-  await migrateSharedWritingStylesOnOpen(library, sharedStylesText, legacyStylesText)
+  if (allowWrites) await migrateSharedWritingStylesOnOpen(library, sharedStylesText, legacyStylesText)
   const notes = parseNotes(notesText)
   // A notes file that exists but does not parse occupies the slot: it is backed up once here, and
   // nothing may replace it from the manifest in the same read.
   const notesPresent = notesText !== undefined
-  if (notesPresent && notes === undefined) {
+  if (allowWrites && notesPresent && notes === undefined) {
     try { await writeTextFile(join(dir, 'notes.json.bak'), notesText) } catch { /* read-only: still do not overwrite it */ }
   }
   const withExtras = (book) => {
@@ -442,6 +456,12 @@ export async function readBook(library, folder) {
   let parsed
   try { parsed = JSON.parse(text) }
   catch {
+    if (!allowWrites) {
+      return {
+        book: withExtras(createEmptyBook()), existed: true, recovered: true,
+        token: hashText(text), boardToken: boardText === undefined ? NO_BOOK_TOKEN : hashText(boardText), savedAt,
+      }
+    }
     await ensureDir(dir)
     await writeTextFile(join(dir, 'book.json.bak'), text)
     const empty = createEmptyBook()
@@ -455,7 +475,9 @@ export async function readBook(library, folder) {
   }
   const boardToken = boardText === undefined ? NO_BOOK_TOKEN : hashText(boardText)
   const book = merge(parsed)
-  const migrated = await migrateLegacyBookOnOpen({ library, folder, file, text, parsed, book, notesPresent, boardText, boardToken, savedAt })
+  const migrated = allowWrites
+    ? await migrateLegacyBookOnOpen({ library, folder, file, text, parsed, book, notesPresent, boardText, boardToken, savedAt })
+    : { token: hashText(text), boardToken, savedAt }
   return { book: withExtras(book), existed: true, recovered: false, ...migrated }
 }
 

@@ -6,7 +6,8 @@ import { View, effect, signal, untracked } from "nsh";
 import { AppInput } from "./app-input";
 import { CompactFormDialog } from "./CompactFormDialog";
 import { ActionButton } from "./ui-buttons";
-import { createBook, notify, openBook, openDirectory, pickDirectory } from "../store";
+import { notify } from "../store/base";
+import { createBook, openBook, openDirectory, pickDirectory } from "../store/book";
 import { DialogBodyText, DialogField } from "./dialog-typography";
 
 export interface NewBookDialogProps {

@@ -5,13 +5,7 @@
 import type { JSX } from "nsh";
 import { Text, View, effect, signal } from "nsh";
 import { FdSelect } from "fang-material-style-nsh";
-import {
-  catalog,
-  modelOverrides,
-  providers,
-  roleModels,
-  setModel,
-} from "../../store";
+import { catalog, modelOverrides, providers, roleModels, setModel } from "../../store/ai";
 import { modelEfforts } from "../../data/model-settings.js";
 import { ModelEffortAxis } from "../ModelEffortAxis";
 import { ImageSettingsPanel } from "./ImageSettingsPanel";

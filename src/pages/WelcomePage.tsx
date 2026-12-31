@@ -9,16 +9,8 @@
  */
 import type { JSX, ViewRef } from "nsh";
 import { Image, Text, View, signal } from "nsh";
-import {
-  book,
-  books,
-  closeStart,
-  currentFolder,
-  markWelcomeSeen,
-  openBook,
-  openShelf,
-  startOpen,
-} from "../store";
+import { closeStart, markWelcomeSeen, openShelf, startOpen } from "../store/ui";
+import { book, books, currentFolder, openBook } from "../store/book";
 import { NewBookDialog } from "../components/NewBookDialog";
 import { SERIF_FONT } from "../components/serif-font";
 import { dotGridUri } from "../components/canvas-svgs";

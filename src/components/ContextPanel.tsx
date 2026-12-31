@@ -12,20 +12,8 @@ import { DialogField } from "./dialog-typography";
 import { TitlelessWindow } from "./TitlelessWindow";
 import { CompactFormDialog } from "./CompactFormDialog";
 import { ConfirmDialog } from "./ConfirmDialog";
-import {
-  addContextVersion,
-  addPromptDoc,
-  book,
-  closePanelIf,
-  contextData,
-  contextError,
-  deleteContextVersion,
-  panel,
-  resetContext,
-  resetPrompt,
-  saveContext,
-  savePrompt,
-} from "../store";
+import { closePanelIf, panel } from "../store/ui";
+import { addContextVersion, addPromptDoc, book, contextData, contextError, deleteContextVersion, resetContext, resetPrompt, saveContext, savePrompt } from "../store/book";
 import { AppText } from "./AppText";
 import { CompactSegmented } from "./CompactSegmented";
 import { AppInput } from "./app-input";

@@ -29,7 +29,8 @@ import {
   SHADOW_PANEL_RIGHT,
   SURFACE_HIGH,
 } from "../ui-tokens";
-import { book, patchBoardEntity, generateEntityPortrait, readPortrait } from "../../store";
+import { book, patchBoardEntity } from "../../store/book";
+import { generateEntityPortrait, readPortrait } from "../../store/ai";
 import { CANVAS_CARD_EDGE, DETAIL_PANEL_BG } from "./board-layout";
 import {
   LONG_FIELDS,

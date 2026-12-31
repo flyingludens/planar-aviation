@@ -10,51 +10,11 @@ import { Animated, AnimatedValue, Easing, Image, Scroll, Text, View, cleanup, ef
 import { GradientRingImage } from "./GradientRingImage";
 import { DARK_PANEL_BORDER } from "./ui-tokens";
 
-import {
-  acceptProposal,
-  aiBusy,
-  aiError,
-  aiNote,
-  answers,
-  chat,
-  closeChatComposer,
-  currentChapter,
-  workspaceNode,
-  workspaceText,
-  dockOpen,
-  lastError,
-  notice,
-  panel,
-  proposal,
-  runCritique,
-  runReview,
-  askSelection,
-  askContinue,
-  polishRunning,
-  manualSave,
-  proposalStreamText,
-  stopPolish,
-  stopPolishIfRunning,
-  editorSelection,
-  clearEditorSelection,
-  scan,
-  setDockOpen,
-  toggleChatComposer,
-  typography,
-  setTypography,
-  previewTypographyWidth,
-  chordsResolved,
-  railOpen,
-  picker,
-  saveError,
-  saveAs,
-  closeFind,
-  findOpen,
-  openFind,
-  clearTransientError,
-  activeDetailDepth,
-  isCodeLayerOpen,
-} from "../store";
+import { clearTransientError } from "../store/base";
+import { aiNote, dockOpen, notice, panel, editorSelection, clearEditorSelection, setDockOpen, typography, setTypography, previewTypographyWidth, chordsResolved, railOpen, picker, closeFind, findOpen, openFind, activeDetailDepth, isCodeLayerOpen } from "../store/ui";
+import { manualSave, saveError, saveAs } from "../store/save";
+import { answers, currentChapter, workspaceNode, workspaceText, lastError } from "../store/book";
+import { acceptProposal, aiBusy, aiError, chat, closeChatComposer, proposal, runCritique, runReview, askSelection, askContinue, polishRunning, proposalStreamText, stopPolish, stopPolishIfRunning, scan, toggleChatComposer } from "../store/ai";
 import { glyphUri } from "./chrome-glyphs";
 import { editorRef } from "./editor-ref";
 import { bindChapterShortcuts, bindEditorEnter } from "./chapter-keybindings";

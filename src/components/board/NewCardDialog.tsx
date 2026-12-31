@@ -9,7 +9,7 @@ import { CompactFormDialog } from "../CompactFormDialog";
 import { DialogBodyText, DialogField } from "../dialog-typography";
 import { ENTITY_KINDS } from "../../../domain/schema.js";
 import { KIND_LABELS } from "./board-shared";
-import { createBoardEntity } from "../../store";
+import { createBoardEntity } from "../../store/book";
 
 interface NewCardRequest {
   defaultKind?: string;

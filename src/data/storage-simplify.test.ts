@@ -2,7 +2,7 @@ import { expect, test } from 'nsh/test'
 import { join } from 'path'
 import { randomUUID } from 'crypto'
 import {
-  createBook, deleteBook, listBooks, readBook, readSnapshot, renderMarkdown, writeBook, writeSnapshot,
+  createBook, deleteBook, listBooks, readBook, readBookOnOpen, readSnapshot, renderMarkdown, writeBook, writeSnapshot,
 } from './store.js'
 import { saveBook, createSnapshot, createBook as createLibraryBook } from './library.js'
 import { changeLibrary } from './model-settings.js'
@@ -197,7 +197,16 @@ test('listBooks 补 id 只在内存规范化返回不写盘；readBook 打开时
     expect(await pathExists(join(dir, 'notes.json'))).toBe(false)
     expect(await pathExists(join(dir, 'mosaic.json'))).toBe(false)
 
-    const opened = await readBook(library, '老书')
+    // 纯读 readBook：内存里能读到旧内嵌随笔与画板，但绝不往磁盘写迁移文件、不改写 book.json。
+    const pureRead = await readBook(library, '老书')
+    expect(pureRead.book.notes.map((n: any) => n.text)).toEqual(['内嵌随笔'])
+    expect(pureRead.book.mosaic.entities.map((row: any) => row.name)).toEqual(['旧人物'])
+    expect(String(await readTextFile(join(dir, 'book.json')))).toBe(rawAfterList)
+    expect(await pathExists(join(dir, 'notes.json'))).toBe(false)
+    expect(await pathExists(join(dir, 'mosaic.json'))).toBe(false)
+
+    // 打开书时（readBookOnOpen）才做一次性迁移写盘并落盘 id。
+    const opened = await readBookOnOpen(library, '老书')
     expect(opened.book.notes.map((n: any) => n.text)).toEqual(['内嵌随笔'])
     expect(opened.book.mosaic.entities.map((row: any) => row.name)).toEqual(['旧人物'])
     const persisted = JSON.parse(String(await readTextFile(join(dir, 'book.json'))))

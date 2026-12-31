@@ -5,14 +5,9 @@
 import type { JSX } from "nsh";
 import { Text, View } from "nsh";
 import { FdButton } from "fang-material-style-nsh";
-import {
-  TYPE_PRESETS,
-  resetTypography,
-  setTypography,
-  typography,
-  typographyStep,
-} from "../../store";
-import type { TypographySetting } from "../../store";
+import { TYPE_PRESETS } from "../../store/base";
+import { resetTypography, setTypography, typography, typographyStep } from "../../store/ui";
+import type { TypographySetting } from "../../store/base";
 import { CompactSegmented } from "../CompactSegmented";
 import {
   INK_PRIMARY,

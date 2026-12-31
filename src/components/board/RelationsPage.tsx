@@ -74,26 +74,10 @@ import {
   nameOfEntity,
   timeOf,
 } from "./board-shared";
-import {
-  book,
-  boardProposal,
-  boardDecisions,
-  boardBusy,
-  setBoardDecision,
-  applyBoardProposalDecision,
-  runMosaicCheck,
-  runMosaicRelate,
-  notify,
-  readPortrait,
-  updateMosaic,
-  boardViewport,
-  setBoardViewport,
-  boardFocusId,
-  setBoardFocusId,
-  boardViewKind,
-  setBoardViewKind,
-  flushBoardViewSave,
-} from "../../store";
+import { notify } from "../../store/base";
+import { boardViewport, setBoardViewport, boardFocusId, setBoardFocusId, boardViewKind, setBoardViewKind, flushBoardViewSave } from "../../store/ui";
+import { book, setBoardDecision, updateMosaic } from "../../store/book";
+import { boardProposal, boardDecisions, boardBusy, applyBoardProposalDecision, runMosaicCheck, runMosaicRelate, readPortrait } from "../../store/ai";
 
 export function RelationsPage(props: {
   onInspect: (entity: any) => void;

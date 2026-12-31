@@ -10,19 +10,9 @@
 import type { JSX, StyleProp, ViewStyle } from "nsh";
 import { Image, Scroll, Text, View, effect, keymap, signal, untracked, windowSize } from "nsh";
 import { Input } from "nsh/base";
-import {
-  acceptProposal,
-  chat,
-  closeChatComposer,
-  currentChapter,
-  dismissProposal,
-  proposal,
-  retryProposal,
-  sendChatDraft,
-  setChatDraft,
-  stopPolishIfRunning,
-  typography,
-} from "../store";
+import { typography } from "../store/ui";
+import { currentChapter } from "../store/book";
+import { acceptProposal, chat, closeChatComposer, dismissProposal, proposal, retryProposal, sendChatDraft, setChatDraft, stopPolishIfRunning } from "../store/ai";
 import { AppText } from "./AppText";
 import { ComposerModelSeat } from "./ComposerModelSeat";
 import {

@@ -7,16 +7,10 @@ import type { JSX } from "nsh";
 import { Text, View, cleanup, effect, signal } from "nsh";
 import { Popover } from "nsh/base";
 import { ActionButton } from "./ui-buttons";
-import {
-  book,
-  workspaceNode, workspaceCharCount,
-  closeModelCard,
-  modelCardOpen,
-  roleModels,
-  saveError,
-  savedAt,
-  toggleModelCard,
-} from "../store";
+import { closeModelCard, modelCardOpen, toggleModelCard } from "../store/ui";
+import { saveError } from "../store/save";
+import { book, workspaceNode, workspaceCharCount, savedAt } from "../store/book";
+import { roleModels } from "../store/ai";
 import { ROLE_LABELS, clockTimeSeconds, modelButtonText, statusModelRows } from "./editor-constants";
 import {
   BG_PAGE,

@@ -1,7 +1,7 @@
 /** 测试夹具：在手动时钟下用内部定时器制造真正重叠的主题切换，并记录每次实际换色提交与同步换色结果（fixture = "glass-motion"）。 */
 import type { JSX } from "nsh";
 import { Text, View, effect, signal, untracked } from "nsh";
-import { appearanceMode, paletteEpoch, setAppearanceMode } from "../store";
+import { appearanceMode, paletteEpoch, setAppearanceMode } from "../store/ui";
 import { BG_PAGE } from "../components/ui-tokens";
 
 export function GlassMotionFixturePage(): JSX.Element {

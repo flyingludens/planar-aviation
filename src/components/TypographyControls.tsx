@@ -4,7 +4,8 @@
  */
 import type { JSX } from "nsh";
 import { ExpandableSegmented, type ExpandableSegmentedOption } from "../../ui/ExpandableSegmented";
-import { TYPE_PRESETS, setDisplayFontSizeOverride, setDisplayLineHeightOverride, setTypography, typography, typographyStep } from "../store";
+import { TYPE_PRESETS } from "../store/base";
+import { setDisplayFontSizeOverride, setDisplayLineHeightOverride, setTypography, typography, typographyStep } from "../store/ui";
 import {
   GLYPH_FONT_LG,
   GLYPH_FONT_MD,

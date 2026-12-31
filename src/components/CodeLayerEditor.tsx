@@ -7,16 +7,8 @@ import type { JSX } from "nsh";
 import { Scroll, Text, View, cleanup, effect, signal, untracked } from "nsh";
 import { workspaceScrollNode } from "./workspace-scroll";
 import { RichEditor, RichEditorPlugin, createRichEditor, setTextSelection, type RichEditorSession } from "nsh/base";
-import {
-  applyCodeLayerEdit,
-  clearEditorSelection,
-  displayFontSizeOverride,
-  displayLineHeightOverride,
-  codeLayerSourceText,
-  setEditorSelection,
-  typography,
-  workspaceCodeFormat,
-} from "../store";
+import { clearEditorSelection, displayFontSizeOverride, displayLineHeightOverride, setEditorSelection, typography } from "../store/ui";
+import { applyCodeLayerEdit, codeLayerSourceText, workspaceCodeFormat } from "../store/book";
 import { normalizeCodeFormat, syntaxToneClass, getDocumentRenderer } from "../../domain/document-renderers.js";
 import { pmPosFromPlainOffset, plainOffsetFromPmPos } from "../../domain/detail-layers.js";
 import { activeLineIndexForOffsets } from "../../domain/code-layer-model.js";

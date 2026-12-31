@@ -7,20 +7,8 @@ import type { JSX } from "nsh";
 import { Scroll, Text, View, cleanup, effect, signal, untracked } from "nsh";
 import { workspaceScrollNode } from "./workspace-scroll";
 import { RichEditor, createRichEditor, setTextSelection, type RichEditorSession, type RichEditorStyles } from "nsh/base";
-import {
-  applyDisplayPlainBodyEdit,
-  applyLayerRichPlainEdit,
-  clearEditorSelection,
-  displayBodyPlainText,
-  nodeTreeHeadingDepth,
-  displayFontSizeOverride,
-  displayLineHeightOverride,
-  setEditorSelection,
-  setContentTitleVisible,
-  typography,
-  workspaceLayerPieces,
-  workspaceNode,
-} from "../store";
+import { clearEditorSelection, displayFontSizeOverride, displayLineHeightOverride, setEditorSelection, setContentTitleVisible, typography } from "../store/ui";
+import { applyDisplayPlainBodyEdit, applyLayerRichPlainEdit, displayBodyPlainText, nodeTreeHeadingDepth, workspaceLayerPieces, workspaceNode } from "../store/book";
 import { parseCodeTypography } from "../../domain/code-style.js";
 import { pmPosFromPlainOffset, plainOffsetFromPmPos } from "../../domain/detail-layers.js";
 import {

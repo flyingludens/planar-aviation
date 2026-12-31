@@ -4,7 +4,8 @@
  */
 import type { JSX } from "nsh";
 import { ExpandableSegmented, type ExpandableSegmentedOption } from "../../ui/ExpandableSegmented";
-import { editorAlign, setEditorAlign, type EditorAlign } from "../store";
+import type { EditorAlign } from "../store/base";
+import { editorAlign, setEditorAlign } from "../store/ui";
 import {
   GLYPH_ALIGN_CENTER,
   GLYPH_ALIGN_JUSTIFY,

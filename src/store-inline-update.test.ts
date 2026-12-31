@@ -1,8 +1,5 @@
 import { expect, test } from "nsh/test";
-import {
-  runInlineUpdateCheck, pressInlineUpdateAction, confirmInlineUpdateRestart, dismissInlineUpdateRestart,
-  inlineUpdateStatus, inlineUpdatePercent, isUpdateRestartPromptOpen, updateRestartError,
-} from "./store";
+import { runInlineUpdateCheck, pressInlineUpdateAction, confirmInlineUpdateRestart, dismissInlineUpdateRestart, inlineUpdateStatus, inlineUpdatePercent, isUpdateRestartPromptOpen, updateRestartError } from "./store/update";
 import { inlineUpdateRowModel } from "../domain/update-inline.js";
 import { setUpdaterBackendForTests, resetUpdaterBackendForTests } from "./data/updates.js";
 
