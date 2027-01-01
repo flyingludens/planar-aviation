@@ -10,7 +10,7 @@ import { Animated, AnimatedValue, Text, View, cleanup, effect, reduceMotion, sig
 import { HISTORY_SIDEBAR_MAX_W, HISTORY_SIDEBAR_MIN_W, RAIL_SIDEBAR_MAX_W, RAIL_SIDEBAR_MIN_W } from "../store/base";
 import { chordLabelMac, chordsResolved, closePanelIf, editorSelection, historySidebarWidth, openPanel, panel, railOpen, railSidebarWidth, setHistorySidebarWidth, setRailSidebarWidth, toggleRail } from "../store/ui";
 import { saveConflict, resolveSaveConflictKeepMine, resolveSaveConflictLoadDisk, saveAs } from "../store/save";
-import { book, currentChapter, workspaceText, selectedNodeId } from "../store/book";
+import { book, chapterId, currentChapter, workspaceText, selectedNodeId } from "../store/book";
 import { aiBusy, askContinue, askSelection, chat, polishRunning, stopPolish, toggleChatComposer } from "../store/ai";
 import {
   GLYPH_NOTES_LINE,
@@ -23,6 +23,7 @@ import { ChapterDesk } from "../components/ChapterDesk";
 import { contentTitleVisible } from "../store/ui";
 import { BOOK_ROOT_NODE_ID } from "../store/book";
 import { headerBreadcrumbItems } from "../../domain/header-breadcrumb.js";
+import { treeStructureKey } from "../../domain/tree.js";
 import { GradientRingImage } from "../components/GradientRingImage";
 import { DARK_PANEL_BORDER } from "../components/ui-tokens";
 import { ExportDialog } from "../components/ExportDialog";
@@ -183,11 +184,25 @@ export function WritePage(): JSX.Element {
   });
 
   /** 当前选中标题的完整层级路径（根到当前节点）。 */
-  const headerItems = (): { id: string; title: string; current: boolean }[] =>
-    headerBreadcrumbItems(hierarchyPath(), String(book()?.title ?? ''), contentTitleVisible()) as Array<{ id: string; title: string; current: boolean }>;
+  let headerMemoKey = "";
+  let headerMemo: { id: string; title: string; current: boolean }[] = [];
+  const headerItems = (): { id: string; title: string; current: boolean }[] => {
+    const currentBook = book();
+    const nodes: any[] = Array.isArray(currentBook?.nodes) ? (currentBook!.nodes as any[]) : [];
+    const target = selectedNodeId() || String(chapterId());
+    const bookTitle = String(currentBook?.title ?? "");
+    const visible = contentTitleVisible();
+    // 面包屑只随选中目标、树结构/标题、书名和标题可见状态变化；正文输入时返回同一数组，
+    // <Each> 不会重算每一项。
+    const key = target + "\u0000" + bookTitle + "\u0000" + (visible ? "1" : "0") + "\u0000" + treeStructureKey(nodes);
+    if (key === headerMemoKey) return headerMemo;
+    headerMemo = headerBreadcrumbItems(hierarchyPath(), bookTitle, visible) as Array<{ id: string; title: string; current: boolean }>;
+    headerMemoKey = key;
+    return headerMemo;
+  };
   const hierarchyPath = (): { id: string; title: string }[] => {
     const nodes: any[] = Array.isArray(book()?.nodes) ? (book()!.nodes as any[]) : [];
-    const target = selectedNodeId() || String(currentChapter()?.id ?? "");
+    const target = selectedNodeId() || String(chapterId());
     if (target === BOOK_ROOT_NODE_ID) return [{ id: BOOK_ROOT_NODE_ID, title: String(book()?.title ?? "").trim() || "未命名" }];
     const findPath = (list: any[], trail: { id: string; title: string }[]): { id: string; title: string }[] | null => {
       for (const node of list) {
@@ -246,7 +261,7 @@ export function WritePage(): JSX.Element {
             setRailSidebarWidth(next);
           }}
         >
-          <RailOutlinePane animating={railMotion.animating} />
+          <RailOutlinePane animating={railMotion.animating} active={railMotion.mounted} />
         </AppResizablePanel>
         <AppResizablePanel class="flex-1 min-w-0 min-h-0">
           <AppResizablePanelGroup
@@ -406,18 +421,15 @@ export function WritePage(): JSX.Element {
                     selected={panel() === "board"}
                     onPress={toggleBoard}
                   />
-                  {book() !== null
-                    ? (
-                        <TitleBarButton
-                          testID="writeNotesOpen"
-                          label="随笔"
-                          tooltip="随笔"
-                          selected={panel() === "notes"}
-                          icon={glyphUri(GLYPH_NOTES_LINE, INK_PRIMARY, 1.6)}
-                          onPress={toggleNotes}
-                        />
-                      )
-                    : null}
+                  {/* 写作页只在有书时挂载；不订阅整本 book()，避免每次正文按键重建这个按钮。 */}
+                  <TitleBarButton
+                    testID="writeNotesOpen"
+                    label="随笔"
+                    tooltip="随笔"
+                    selected={panel() === "notes"}
+                    icon={glyphUri(GLYPH_NOTES_LINE, INK_PRIMARY, 1.6)}
+                    onPress={toggleNotes}
+                  />
                   <AlignmentControl />
                   <TextSizeControl />
                   <ParagraphSpacingControl />

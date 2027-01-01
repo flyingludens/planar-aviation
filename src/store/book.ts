@@ -92,20 +92,53 @@ export function currentChapter(): any | undefined {
   return chapterOf();
 }
 
+let wsNodeCacheBook: any = null;
+let wsNodeCacheSel = "";
+let wsNodeCacheChap = "";
+let wsNodeCacheValue: any = undefined;
+let wsNodeCacheValid = false;
 export function workspaceNode(): any | undefined {
   const current = bookSignal();
-  if (current !== null && selectedNodeIdSignal() === BOOK_ROOT_NODE_ID) {
-    return { id: BOOK_ROOT_NODE_ID, title: String(current.title ?? ''), level: 'book', text: '', children: Array.isArray(current.nodes) ? current.nodes : [], detailLayers: [] };
+  const sel = selectedNodeIdSignal();
+  const chap = chapterIdSignal();
+  // 一次 book 修订内无论多少绑定读 workspaceNode 都只做一次查找，不再每个绑定各走一遍树。
+  if (wsNodeCacheValid && wsNodeCacheBook === current && wsNodeCacheSel === sel && wsNodeCacheChap === chap) return wsNodeCacheValue;
+  let value: any
+  if (current !== null && sel === BOOK_ROOT_NODE_ID) {
+    value = { id: BOOK_ROOT_NODE_ID, title: String(current.title ?? ''), level: 'book', text: '', children: Array.isArray(current.nodes) ? current.nodes : [], detailLayers: [] };
+  } else {
+    value = workspaceTargetNode(current?.nodes, sel, chap);
   }
-  return workspaceTargetNode(current?.nodes, selectedNodeIdSignal(), chapterIdSignal());
+  wsNodeCacheBook = current;
+  wsNodeCacheSel = sel;
+  wsNodeCacheChap = chap;
+  wsNodeCacheValue = value;
+  wsNodeCacheValid = true;
+  return value;
+}
+
+let wsViewNode: any = null;
+let wsViewValue: { text: string; charCount: number } = { text: "", charCount: 0 };
+function workspaceView(): { text: string; charCount: number } {
+  const node = workspaceNode();
+  if (node === wsViewNode) return wsViewValue;
+  wsViewNode = node;
+  wsViewValue = composeWorkspaceView(node);
+  return wsViewValue;
 }
 
 export function workspaceText(): string {
-  return composeWorkspaceView(workspaceNode()).text;
+  return workspaceView().text;
 }
 
 export function workspaceCharCount(): number {
-  return composeWorkspaceView(workspaceNode()).charCount;
+  const node = workspaceNode();
+  if (node !== null && node !== undefined) {
+    const children = Array.isArray(node.children) ? node.children : [];
+    // 叶子工作区只有一个正文块，字数就是 node.text 长度；无需拼合整章文本即可回答状态栏。
+    if (children.length === 0) return String(node.text ?? "").length;
+  }
+  return workspaceView().charCount;
 }
 
 export function chapterOf(): any | undefined {

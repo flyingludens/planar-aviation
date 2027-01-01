@@ -21,12 +21,20 @@ import { editorRef, type EditorSelectionHandle } from "./editor-ref";
 import { undoRedoKeymap } from "./editor-keymap";
 import { INK_PRIMARY, MONOSPACE_FONT, UI_FONT, isLightPalette } from "./ui-tokens";
 
-let cachedStyleSrc = "";
-let cachedStyleParsed: { fontSize?: number; lineHeight?: number; body: string } = { body: "" };
+let cachedStyleKey = "";
+let cachedStyleParsed: { fontSize?: number; lineHeight?: number; body: string; frontmatter?: string } = { body: "" };
 function currentParsedStyle(): { fontSize?: number; lineHeight?: number; body: string } {
   const ws = workspaceNode();
-  const src = String(ws?.text ?? "") + "@" + String(workspaceLayerPieces().length);
-  if (src !== cachedStyleSrc) { cachedStyleSrc = src; cachedStyleParsed = parseCodeTypography(String(ws?.text ?? "")); }
+  const id = String(ws?.id ?? "");
+  const src = String(ws?.text ?? "");
+  // Most chapters have no `---` style block. Only a chapter that actually contains the marker
+  // needs the full parse on a text edit; a plain text edit keeps the same cached style result.
+  const hasMarker = src.indexOf("---") !== -1;
+  const key = id + "\u0000" + (hasMarker ? src : "");
+  if (key !== cachedStyleKey) {
+    cachedStyleKey = key;
+    cachedStyleParsed = hasMarker ? parseCodeTypography(src) : { fontSize: undefined, lineHeight: undefined, body: src, frontmatter: "" };
+  }
   return cachedStyleParsed;
 }
 
@@ -34,16 +42,24 @@ export function firstHeadingBottomOffset(): number {
   return Math.round(richStyles().nodes?.["heading[level=1]"] && (richStyles().nodes!["heading[level=1]"] as any).lineHeight || 30) + 8;
 }
 
+let cachedRichStylesKey = "";
+let cachedRichStyles: RichEditorStyles | null = null;
 function richStyles(): RichEditorStyles {
   const real = currentParsedStyle();
   const base = displayFontSizeOverride() ?? real.fontSize ?? typography().fontSize;
   const lhRatio = displayLineHeightOverride() ?? real.lineHeight ?? typography().lineHeight;
   const lh = Math.round(base * lhRatio * 10) / 10;
   const ink = INK_PRIMARY;
+  const light = isLightPalette();
+  // Keep one object identity while the typography inputs are unchanged: RichEditor treats a new
+  // styles object as a restyle pass and re-lays out the whole document, so a fresh literal on
+  // every keystroke is the difference between one text update and a full reflow.
+  const key = `${base}|${lh}|${ink}|${light ? 1 : 0}`;
+  if (cachedRichStyles !== null && key === cachedRichStylesKey) return cachedRichStyles;
   const h1 = Math.round(base * 1.55);
   const h2 = Math.round(base * 1.32);
   const h3 = Math.round(base * 1.16);
-  return {
+  const next: RichEditorStyles = {
     root: { backgroundColor: "transparent", fontFamily: UI_FONT, fontSize: base, lineHeight: lh, fontWeight: 400, color: ink },
     content: { backgroundColor: "transparent", fontFamily: UI_FONT, fontSize: base, lineHeight: lh, fontWeight: 400, color: ink, paddingRight: 11, paddingTop: 4, paddingBottom: 16 },
     caret: { backgroundColor: isLightPalette() ? "#1f2a33" : "#e8e8ea" },
@@ -59,6 +75,9 @@ function richStyles(): RichEditorStyles {
       code: { fontFamily: MONOSPACE_FONT, fontSize: Math.max(11, base - 1) },
     },
   };
+  cachedRichStylesKey = key;
+  cachedRichStyles = next;
+  return next;
 }
 
 function readRootTextOf(nodeId: string): string {
@@ -290,11 +309,17 @@ function LeafPlainLayerView(): JSX.Element {
     session.dispose();
   });
 
+  let cachedHeadingKey = "";
+  let cachedHeadingStyle: any = null;
   const headingStyle = (): any => {
     const ws = workspaceNode();
     const depth = ws ? Math.min(3, Math.max(1, nodeTreeHeadingDepth(String(ws.id)))) : 1;
     const st = (richStyles().nodes as any)?.["heading[level=" + depth + "]"] ?? richStyles().root;
-    return { fontFamily: UI_FONT, fontSize: st.fontSize, lineHeight: st.lineHeight, fontWeight: 400, color: st.color, marginTop: 0, marginBottom: 10 };
+    const key = `${depth}|${st.fontSize}|${st.lineHeight}|${String(st.color)}`;
+    if (cachedHeadingStyle !== null && key === cachedHeadingKey) return cachedHeadingStyle;
+    cachedHeadingKey = key;
+    cachedHeadingStyle = { fontFamily: UI_FONT, fontSize: st.fontSize, lineHeight: st.lineHeight, fontWeight: 400, color: st.color, marginTop: 0, marginBottom: 10 };
+    return cachedHeadingStyle;
   };
 
   return (

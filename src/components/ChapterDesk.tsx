@@ -13,7 +13,7 @@ import { DARK_PANEL_BORDER } from "./ui-tokens";
 import { clearTransientError } from "../store/base";
 import { aiNote, dockOpen, notice, panel, editorSelection, clearEditorSelection, setDockOpen, typography, setTypography, previewTypographyWidth, chordsResolved, railOpen, picker, closeFind, findOpen, openFind, activeDetailDepth, isCodeLayerOpen } from "../store/ui";
 import { manualSave, saveError, saveAs } from "../store/save";
-import { answers, currentChapter, workspaceNode, workspaceText, lastError } from "../store/book";
+import { answers, chapterId, currentChapter, workspaceNode, workspaceText, lastError } from "../store/book";
 import { acceptProposal, aiBusy, aiError, chat, closeChatComposer, proposal, runCritique, runReview, askSelection, askContinue, polishRunning, proposalStreamText, stopPolish, stopPolishIfRunning, scan, toggleChatComposer } from "../store/ai";
 import { glyphUri } from "./chrome-glyphs";
 import { editorRef } from "./editor-ref";
@@ -178,11 +178,15 @@ export function ChapterDesk(): JSX.Element {
     void askContinue();
   };
 
+  // 没有提案时只依赖 proposal 信号；有提案时才看当前章节 id。不读整本 book()，
+  // 否则每次正文输入都会让底部停靠框的所有绑定跟着重算。
   const activeProposal = (): any | null => {
     const p = proposal();
+    if (p === null) return null;
+    const id = chapterId();
+    if (id !== "") return p.chapterId === id ? p : null;
     const current = chapter();
-    if (p === null || current === undefined) return null;
-    return p.chapterId === current.id ? p : null;
+    return current !== undefined && p.chapterId === current.id ? p : null;
   };
 
   const scanOpen = (): boolean => scan() !== null && scan()?.kind !== null && scan() !== undefined;
@@ -570,9 +574,9 @@ export function ChapterDesk(): JSX.Element {
       }}
     >
       <View testID="writeEditorWrap" style={{ position: "relative", flex: 1, minHeight: 0, minWidth: 0, flexDirection: "column" }}>
-        <View style={wsNode() === undefined ? { width: "100%", padding: 12 } : { display: "none" }}>
-          {wsNode() === undefined ? <View testID="writeEmpty"><Text style={{ fontSize: 13, lineHeight: 20, color: INK_TERTIARY }}>还没有章节，先新建一章。</Text></View> : null}
-        </View>
+        <If when={wsNode() === undefined}>
+          <View testID="writeEmpty" style={{ width: "100%", padding: 12 }}><Text style={{ fontSize: 13, lineHeight: 20, color: INK_TERTIARY }}>还没有章节，先新建一章。</Text></View>
+        </If>
         <If when={isCodeLayerOpen()}>
           <CodeLayerEditor onFocusChange={(focused) => { if (focused) focusEditor(); else blurEditor(); }} />
         </If>

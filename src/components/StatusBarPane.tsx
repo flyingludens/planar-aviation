@@ -12,6 +12,7 @@ import { saveError } from "../store/save";
 import { book, workspaceNode, workspaceCharCount, savedAt } from "../store/book";
 import { roleModels } from "../store/ai";
 import { ROLE_LABELS, clockTimeSeconds, modelButtonText, statusModelRows } from "./editor-constants";
+import { treeStructureKey } from "../../domain/tree.js";
 import {
   BG_PAGE,
   BORDER_EDGE,
@@ -62,9 +63,15 @@ export function StatusBarPane(): JSX.Element {
     cleanup(() => clearTimeout(timer));
   });
 
+  let positionMemoKey = "";
+  let positionMemo = "";
   const positionCode = (): string => {
     const target = String(chapter()?.id ?? "");
-    const nodes: any[] = Array.isArray(book()?.nodes) ? (book()!.nodes as any[]) : [];
+    const currentBook = book();
+    const nodes: any[] = Array.isArray(currentBook?.nodes) ? (currentBook!.nodes as any[]) : [];
+    // 章节位置只随树结构变化，正文输入不改变它；结构签名相同时直接复用上次结果。
+    const key = target + "\u0000" + treeStructureKey(nodes);
+    if (key === positionMemoKey) return positionMemo;
     const walk = (list: any[], trail: number[]): number[] | null => {
       for (let i = 0; i < list.length; i += 1) {
         const node = list[i];
@@ -79,7 +86,9 @@ export function StatusBarPane(): JSX.Element {
       }
       return null;
     };
-    return (walk(nodes, []) ?? [1]).join(".");
+    positionMemoKey = key;
+    positionMemo = (walk(nodes, []) ?? [1]).join(".");
+    return positionMemo;
   };
 
   const saveStatusText = (): string => {
@@ -89,39 +98,7 @@ export function StatusBarPane(): JSX.Element {
     return "尚未保存";
   };
 
-  const sep = (): JSX.Element => (
-    <Text style={{ fontSize: FONT_SM, lineHeight: LH_SM, color: INK_TERTIARY, opacity: STATUS_SEP_OPACITY, flexShrink: 0 }}>·</Text>
-  );
 
-  const centerContent = (): JSX.Element => {
-    const current = chapter();
-    const chars = workspaceCharCount();
-    return (
-      <View style={{ flexDirection: "row", alignItems: "center", gap: STATUS_RUN_GAP, minWidth: 0 }}>
-        {current === undefined
-          ? <Text style={{ fontSize: FONT_SM, lineHeight: LH_SM, color: INK_TERTIARY }}>未选择章节</Text>
-          : (
-              <View style={{ flexDirection: "row", alignItems: "center", minWidth: 0 }}>
-                <Text testID="statusBookName" style={{ numberOfLines: 1, fontSize: FONT_SM, lineHeight: LH_SM, color: INK_SECONDARY, marginRight: STATUS_NAME_MR, maxWidth: STATUS_NAME_MAX_W, flexShrink: 1 }}>
-                  {book()?.title || ""}
-                </Text>
-                <Text testID="statusNodePath" style={{ fontSize: FONT_SM, lineHeight: LH_SM, color: INK_TERTIARY, flexShrink: 0 }}>
-                  {positionCode()}
-                </Text>
-              </View>
-            )}
-        {sep()}
-        <Text style={{ fontSize: FONT_SM, lineHeight: LH_SM, color: INK_TERTIARY, flexShrink: 0 }}>{`${chars} 字`}</Text>
-        {sep()}
-        <View testID="statusSavedAt" style={{ borderRadius: RADIUS_XS, backgroundColor: saveFlash() ? STATUS_FLASH_BG : "transparent", flexShrink: 0 }}>
-          <Text style={{ fontSize: FONT_SM, lineHeight: LH_SM, color: INK_PRIMARY }}>
-            {saveStatusText()}
-          </Text>
-        </View>
-        {sep()}
-      </View>
-    );
-  };
 
   const applyModelCardOpen = (next: boolean): void => {
     if (modelCardOpen() === next) return;
@@ -219,7 +196,30 @@ export function StatusBarPane(): JSX.Element {
       }}
     >
       <View style={{ flexDirection: "row", alignItems: "center", gap: STATUS_RUN_GAP, minWidth: 0 }}>
-        {centerContent()}
+        <If
+          when={chapter() === undefined}
+          else={
+            <View style={{ flexDirection: "row", alignItems: "center", minWidth: 0 }}>
+              <Text testID="statusBookName" style={{ numberOfLines: 1, fontSize: FONT_SM, lineHeight: LH_SM, color: INK_SECONDARY, marginRight: STATUS_NAME_MR, maxWidth: STATUS_NAME_MAX_W, flexShrink: 1 }}>
+                {book()?.title || ""}
+              </Text>
+              <Text testID="statusNodePath" style={{ fontSize: FONT_SM, lineHeight: LH_SM, color: INK_TERTIARY, flexShrink: 0 }}>
+                {positionCode()}
+              </Text>
+            </View>
+          }
+        >
+          <Text style={{ fontSize: FONT_SM, lineHeight: LH_SM, color: INK_TERTIARY }}>未选择章节</Text>
+        </If>
+        <Text style={{ fontSize: FONT_SM, lineHeight: LH_SM, color: INK_TERTIARY, opacity: STATUS_SEP_OPACITY, flexShrink: 0 }}>·</Text>
+        <Text style={{ fontSize: FONT_SM, lineHeight: LH_SM, color: INK_TERTIARY, flexShrink: 0 }}>{`${workspaceCharCount()} 字`}</Text>
+        <Text style={{ fontSize: FONT_SM, lineHeight: LH_SM, color: INK_TERTIARY, opacity: STATUS_SEP_OPACITY, flexShrink: 0 }}>·</Text>
+        <View testID="statusSavedAt" style={{ borderRadius: RADIUS_XS, backgroundColor: saveFlash() ? STATUS_FLASH_BG : "transparent", flexShrink: 0 }}>
+          <Text style={{ fontSize: FONT_SM, lineHeight: LH_SM, color: INK_PRIMARY }}>
+            {saveStatusText()}
+          </Text>
+        </View>
+        <Text style={{ fontSize: FONT_SM, lineHeight: LH_SM, color: INK_TERTIARY, opacity: STATUS_SEP_OPACITY, flexShrink: 0 }}>·</Text>
         {modelButton()}
       </View>
     </View>

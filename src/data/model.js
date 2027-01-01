@@ -12,7 +12,7 @@
  * The tree operations are re-exported from `domain/tree.js` for the same reason: `flattenLeaves`
  * and `mapNode` are part of the book's public surface, not a separate topic for its callers.
  */
-export { createEmptyBook, normalizeBook } from '../../domain/book.js'
+export { createEmptyBook, normalizeBook, summarizeBookForShelf } from '../../domain/book.js'
 export { NODE_STATUSES } from '../../domain/schema.js'
 export {
   flattenLeaves, findNode, pathToNode, mapNode, removeNode,

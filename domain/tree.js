@@ -14,6 +14,30 @@
 const childrenOf = (node) => (Array.isArray(node.children) ? node.children : [])
 
 /** Every leaf node in reading order. Leaves are what carry text and what the writer edits. */
+/**
+ * Canonical key of a tree's shape (ids, titles, depth, child counts), ignoring prose text and other
+ * leaf payloads. Keystrokes replace the root nodes array, so a one-entry cache only helps repeated
+ * reads within one revision; comparing the key lets render selectors reuse fresh rows/breadcrumbs.
+ */
+let structureCacheRef = null
+let structureCacheKey = ''
+export function treeStructureKey(nodes) {
+  if (nodes === structureCacheRef) return structureCacheKey
+  const parts = []
+  const walk = (list, depth) => {
+    for (const node of list ?? []) {
+      if (node === null || node === undefined || typeof node !== 'object') continue
+      const children = Array.isArray(node.children) ? node.children : []
+      parts.push(`${depth}:${String(node.id ?? '')}:${String(node.title ?? '')}:${children.length}`)
+      if (children.length > 0) walk(children, depth + 1)
+    }
+  }
+  walk(nodes, 0)
+  structureCacheRef = nodes
+  structureCacheKey = parts.join('|')
+  return structureCacheKey
+}
+
 export function flattenLeaves(nodes) {
   const out = []
   const walk = (list) => {

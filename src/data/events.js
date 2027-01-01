@@ -1,24 +1,18 @@
 /**
- * The panel's own event log: one JSON Lines file in the plugin's home directory.
+ * The panel's own event log: one JSON Lines file in the app data directory.
  *
- * The writer's only window into a model failure used to be the error line in the composer, which
- * vanished with the next attempt — an UNKNOWN code with nothing around it cannot be diagnosed.
- * Every model call and every picture request appends one line here: what ran, on which provider,
- * how long it took, and how it ended. The log answers "does this happen on one action or on all
- * of them, on one model or on every model" — the two questions a bare UNKNOWN code cannot.
+ * Every model call, picture request, save and snapshot appends one line here. Appends are
+ * serialised through ONE queue per log and written atomically. The current text is kept in memory
+ * for the lifetime of this log instance: nsh's fs module has no append mode, so a write always
+ * replaces the file, and re-reading the whole log before every append doubled the I/O. The log
+ * stays bounded: once its byte size exceeds COMPACT_AT (~256 KB), the same queued write keeps the
+ * newest KEEP lines instead of the full text.
  *
- * Appends are serialised in io.js (nsh fs has no append mode; appendLine serialises read-modify-write
- * by path and writes atomically via rename) and compacted on write, so the log cannot grow without
- * bound. Compaction triggers on the file's real byte size passing COMPACT_AT
- * (~256 KB), which also catches an oversized file left by an earlier process. Compaction rewrites
- * the file to the newest KEEP lines (~400 × ~150 bytes, so ~60 KB) through the atomic write.
- *
- * Every append and every compaction runs through ONE queue. Compaction is a read-modify-write of
- * the whole file: letting an append land between its read and its rename would have the rename
- * write back a snapshot without that line, which is silent loss of exactly the record someone is
- * looking for.
+ * Compaction runs in the same queue as appends, so no line can land between a size check and a
+ * rewrite. The in-memory text is only trusted for this process's own log instance; callers that
+ * need the file as it is on disk (read()) still read from disk.
  */
-import { appendLine, readTextFile, sizeOf, writeFileAtomic } from './io.js'
+import { readTextFile, writeFileAtomic } from './io.js'
 
 /** How many lines the log keeps. A line is ~150 bytes, so a compacted file is ~60 KB. */
 const KEEP = 400
@@ -28,12 +22,10 @@ const COMPACT_AT = 256 * 1024
 export function createEventLog(file) {
   /** The tail of the write queue: every append and every compaction waits for its predecessor. */
   let queue = Promise.resolve()
-  const compact = async () => {
-    const text = await readTextFile(file)
-    if (text === undefined) return
-    const lines = text.split('\n').filter((line) => line.trim() !== '')
-    if (lines.length > KEEP) await writeFileAtomic(file, lines.slice(-KEEP).join('\n') + '\n')
-  }
+  /** Current file text once loaded; null until the first record reads the file. */
+  let cachedText = null
+  let cachedBytes = 0
+  const byteLength = (text) => (typeof Buffer !== "undefined" && typeof Buffer.byteLength === "function" ? Buffer.byteLength(text, "utf8") : new TextEncoder().encode(text).length)
   const serialized = (task) => {
     const run = queue.then(task, task)
     // The queue keeps running after a failed task: one bad write must not stop the log for good.
@@ -45,13 +37,23 @@ export function createEventLog(file) {
     async record(event) {
       try {
         await serialized(async () => {
-          await appendLine(file, JSON.stringify({ time: Date.now(), ...event }))
-          // Checked inside the same queue as appends: no line can land between the size check and
-          // compact()'s read-modify-write, and after a rewrite the size drops below COMPACT_AT.
-          const size = await sizeOf(file)
-          if (size !== undefined && size > COMPACT_AT) {
-            await compact()
+          if (cachedText === null) {
+            cachedText = (await readTextFile(file)) ?? ""
+            cachedBytes = byteLength(cachedText)
           }
+          const line = JSON.stringify({ time: Date.now(), ...event })
+          let next = cachedText + line + "\n"
+          let nextBytes = cachedBytes + byteLength(line) + 1
+          if (nextBytes > COMPACT_AT) {
+            const lines = next.split("\n").filter((row) => row.trim() !== "")
+            if (lines.length > KEEP) {
+              next = lines.slice(-KEEP).join("\n") + "\n"
+              nextBytes = byteLength(next)
+            }
+          }
+          await writeFileAtomic(file, next)
+          cachedText = next
+          cachedBytes = nextBytes
         })
       } catch { return }
     },
@@ -59,7 +61,7 @@ export function createEventLog(file) {
     async read(limit = 200) {
       const text = await readTextFile(file)
       if (text === undefined) return []
-      const lines = text.split('\n').filter((line) => line.trim() !== '')
+      const lines = text.split("\n").filter((line) => line.trim() !== "")
       // A limit of 0 is "none", not "all of them" — `slice(-0)` is `slice(0)`.
       const keep = Number.isFinite(limit) ? Math.max(0, Math.trunc(limit)) : lines.length
       if (keep === 0) return []

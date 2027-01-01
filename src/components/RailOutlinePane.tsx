@@ -53,6 +53,7 @@ import {
 import { BORDER_DIVIDER } from "./ui-tokens";
 import { ACCENT_TINT, ACCENT_TINT_STRONG, UI_FONT } from "./ui-tokens";
 import { inlineUpdateRowModel } from "../../domain/update-inline.js";
+import { findNode, treeStructureKey } from "../../domain/tree.js";
 import { railBlueprintHatchDataUri } from "./rail-blueprint";
 import {
   BRAND_TITLE_FONT,
@@ -175,7 +176,7 @@ function RemoveNodeConfirmDialog(props: {
   );
 }
 
-export function RailOutlinePane(props: { animating?: () => boolean } = {}): JSX.Element {
+export function RailOutlinePane(props: { animating?: () => boolean; active?: () => boolean } = {}): JSX.Element {
   const inlineBtnW = signal(96);
   const collapsedIds = signal<string[]>([]);
   const editingId = signal<string | null>(null);
@@ -202,13 +203,23 @@ export function RailOutlinePane(props: { animating?: () => boolean } = {}): JSX.
     }
   };
 
+  // 行结构只由 id/标题/层级/折叠状态决定，与章节正文无关。正文每次按键都会换掉 book 对象，
+  // 这里按结构签名复用上一组行对象，所有目录行就不会跟着每个字重算。
+  let rowsMemoKey = "";
+  let rowsMemo: TreeRow[] = [];
+  let rowsMemoValid = false;
   const visibleRows = (): TreeRow[] => {
+    const nodes = book()?.nodes ?? [];
+    const collapsed = collapsedIds();
+    const dirCollapsed = directoryCollapsed();
+    const key = treeStructureKey(nodes) + "\u0001" + collapsed.join(",") + "\u0001" + (dirCollapsed ? "1" : "0");
+    if (rowsMemoValid && key === rowsMemoKey) return rowsMemo;
     const rows: TreeRow[] = [];
-    const walk = (nodes: any[], depth: number, parentVisible: boolean): void => {
-      for (const node of nodes ?? []) {
+    const walk = (list: any[], depth: number, parentVisible: boolean): void => {
+      for (const node of list ?? []) {
         const children = Array.isArray(node?.children) ? node.children : [];
-        const folded = collapsedIds().includes(String(node.id));
-        const shown = parentVisible && !directoryCollapsed();
+        const folded = collapsed.includes(String(node.id));
+        const shown = parentVisible && !dirCollapsed;
         rows.push({
           node,
           depth,
@@ -219,7 +230,10 @@ export function RailOutlinePane(props: { animating?: () => boolean } = {}): JSX.
         if (children.length > 0) walk(children, depth + 1, shown && !folded);
       }
     };
-    walk(book()?.nodes ?? [], 1, true);
+    walk(nodes, 1, true);
+    rowsMemo = rows;
+    rowsMemoKey = key;
+    rowsMemoValid = true;
     return rows;
   };
 
@@ -291,7 +305,10 @@ export function RailOutlinePane(props: { animating?: () => boolean } = {}): JSX.
   };
 
   return (
-    <>
+    // 仅当侧栏真正展开（含展开/收起动画期间）才挂载内容；收起后即使 ResizablePanel 保留隐藏槽位，
+    // 目录行与工具行的所有响应式绑定也不再跟着每次按键重算。本地折叠状态仍保存在组件闭包里。
+    <If when={props.active === undefined ? true : props.active()}>
+      <>
         <View
           testID="writeSidebar"
           class="h-full w-full min-w-0 min-h-0 bg-fd-color-surface-container-low"
@@ -382,7 +399,7 @@ export function RailOutlinePane(props: { animating?: () => boolean } = {}): JSX.
                               onStartRename={({ id }) => beginRename(id)}
                               onEndRename={({ id }) => endRename(id)}
                               onRenameNode={commitNodeRename}
-                              onRequestRemove={(node) => doomed.set(node)}
+                              onRequestRemove={(node) => doomed.set(findNode(book()?.nodes ?? [], String(node?.id ?? "")) ?? node)}
                               onAddChild={(parentId) => {
                                 collapsedIds.set(collapsedIds().filter((item) => item !== parentId));
                                 addChildNode(parentId);
@@ -528,6 +545,7 @@ export function RailOutlinePane(props: { animating?: () => boolean } = {}): JSX.
         />
       </If>
 
-    </>
+      </>
+    </If>
   );
 }

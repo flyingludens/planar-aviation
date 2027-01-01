@@ -159,6 +159,43 @@ function snapshotList(raw) {
  * changed, so the fields are simply dropped: normalizeBook ignores them, and anything still
  * reading them gets an empty list instead of a silently stale second copy.
  */
+/** Whether a raw node carries any prose. Mirrors normalizeBook's legacyText rule without cloning. */
+function rawNodeHasText(raw) {
+  if (typeof raw.text === 'string') return raw.text !== ''
+  if (!Array.isArray(raw.paragraphs)) return false
+  return raw.paragraphs.some((p) => p && typeof p === 'object' && typeof p.text === 'string' && p.text !== '')
+}
+
+/**
+ * Lightweight shelf summary for a parsed book.json: the same id/title/chapter counts normalizeBook
+ * gives, without cloning and normalizing every node and detail layer. listBooks only needs these
+ * five fields; hand-edited or malformed shapes fall back to the full normalizer.
+ */
+export function summarizeBookForShelf(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    const book = normalizeBook(raw)
+    const total = book.chapters.length
+    return { id: book.id, title: book.title, chapters: total, finals: book.chapters.filter((c) => (c.text ?? '') !== '').length, total }
+  }
+  const validNode = (item) => item !== null && typeof item === 'object'
+  const nodes = arr(raw.nodes).filter(validNode)
+  const roots = nodes.length > 0 ? nodes : arr(raw.chapters).filter(validNode)
+  let total = 0
+  let finals = 0
+  const walk = (list) => {
+    for (const node of list) {
+      const children = arr(node.children).filter(validNode)
+      if (children.length > 0) walk(children)
+      else {
+        total += 1
+        if (rawNodeHasText(node)) finals += 1
+      }
+    }
+  }
+  walk(roots)
+  return { id: str(raw.id) || newId(), title: str(raw.title), chapters: total, finals, total }
+}
+
 export function createEmptyBook(title = '') {
   return {
     // The book's own identity, independent of its folder name.

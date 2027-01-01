@@ -41,7 +41,6 @@ import {
   treeSpots,
   panBoardViewport,
   scaleBoardViewport,
-  hiddenDashBars,
   BOARD_THREAD_COLOR,
   BOARD_THREAD_SELECTED_COLOR,
   BOARD_THREAD_W,
@@ -79,6 +78,77 @@ import { boardViewport, setBoardViewport, boardFocusId, setBoardFocusId, boardVi
 import { book, setBoardDecision, updateMosaic } from "../../store/book";
 import { boardProposal, boardDecisions, boardBusy, applyBoardProposalDecision, runMosaicCheck, runMosaicRelate, readPortrait } from "../../store/ai";
 
+
+interface EdgeImageBox { left: number; top: number; width: number; height: number; uri: string }
+const edgeWireImageCache = new WeakMap<object, { plain?: EdgeImageBox | null; picked?: EdgeImageBox | null }>();
+const edgeDashImageCache = new WeakMap<object, EdgeImageBox | null>();
+const round2 = (n: number): number => Math.round(n * 100) / 100;
+/** 保守的线段-矩形相交判断（含 2px 余量）：只用来决定某条边是否可能需要重算遮挡。 */
+function segmentTouchesBox(start: { x: number; y: number }, end: { x: number; y: number }, box: { x: number; y: number; w: number; h: number }): boolean {
+  const pad = 2;
+  const minX = Math.min(start.x, end.x); const maxX = Math.max(start.x, end.x);
+  const minY = Math.min(start.y, end.y); const maxY = Math.max(start.y, end.y);
+  if (maxX < box.x - pad || minX > box.x + box.w + pad || maxY < box.y - pad || minY > box.y + box.h + pad) return false;
+  let t0 = 0; let t1 = 1;
+  const dx = end.x - start.x; const dy = end.y - start.y;
+  const clip = (p: number, q: number): boolean => {
+    if (p === 0) return q >= 0;
+    const r = q / p;
+    if (p < 0) { if (r > t1) return false; if (r > t0) t0 = r; }
+    else { if (r < t0) return false; if (r < t1) t1 = r; }
+    return true;
+  };
+  return clip(-dx, start.x - (box.x - pad)) && clip(dx, (box.x + box.w + pad) - start.x)
+    && clip(-dy, start.y - (box.y - pad)) && clip(dy, (box.y + box.h + pad) - start.y) && t0 <= t1;
+}
+
+function svgImageUri(markup: string): string {
+  return "data:image/svg+xml;utf8," + encodeURIComponent(markup);
+}
+/** 一张紧贴可见线段包围盒的 SVG Image，替代每段实线一个原生 View。 */
+function wireImageOf(spec: any, picked: boolean): EdgeImageBox | null {
+  const slot = edgeWireImageCache.get(spec) ?? {};
+  const key = picked ? "picked" : "plain";
+  const cached = slot[key];
+  if (cached !== undefined) return cached;
+  const segs: any[] = Array.isArray(spec?.wireSegments) ? spec.wireSegments : [];
+  if (segs.length === 0) { slot[key] = null; edgeWireImageCache.set(spec, slot); return null; }
+  const strokeW = picked ? BOARD_THREAD_PICKED_W : BOARD_THREAD_W;
+  let minX = Infinity; let minY = Infinity; let maxX = -Infinity; let maxY = -Infinity;
+  for (const seg of segs) {
+    minX = Math.min(minX, seg.x1, seg.x2); maxX = Math.max(maxX, seg.x1, seg.x2);
+    minY = Math.min(minY, seg.y1, seg.y2); maxY = Math.max(maxY, seg.y1, seg.y2);
+  }
+  const pad = strokeW / 2;
+  const left = minX - pad; const top = minY - pad;
+  const width = Math.max(1, maxX - minX + strokeW);
+  const height = Math.max(1, maxY - minY + strokeW);
+  const color = picked ? BOARD_THREAD_SELECTED_COLOR : BOARD_THREAD_COLOR;
+  const lines = segs.map((seg) => `<line x1="${round2(seg.x1 - left)}" y1="${round2(seg.y1 - top)}" x2="${round2(seg.x2 - left)}" y2="${round2(seg.y2 - top)}" stroke="${color}" stroke-width="${strokeW}" stroke-linecap="round"/>`).join("");
+  const uri = svgImageUri(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${round2(width)} ${round2(height)}" width="${round2(width)}" height="${round2(height)}">${lines}</svg>`);
+  const box: EdgeImageBox = { left, top, width, height, uri };
+  slot[key] = box; edgeWireImageCache.set(spec, slot); return box;
+}
+/** 一张紧贴隐藏段包围盒的虚线 SVG Image，替代每 2px 一个原生 View 小方块。 */
+function dashImageOf(spec: any): EdgeImageBox | null {
+  if (edgeDashImageCache.has(spec)) return edgeDashImageCache.get(spec) ?? null;
+  const spans: any[] = Array.isArray(spec?.hiddenSpans) ? spec.hiddenSpans : [];
+  if (spans.length === 0) { edgeDashImageCache.set(spec, null); return null; }
+  let minX = Infinity; let minY = Infinity; let maxX = -Infinity; let maxY = -Infinity;
+  for (const seg of spans) {
+    minX = Math.min(minX, seg.x1, seg.x2); maxX = Math.max(maxX, seg.x1, seg.x2);
+    minY = Math.min(minY, seg.y1, seg.y2); maxY = Math.max(maxY, seg.y1, seg.y2);
+  }
+  const pad = 1;
+  const left = minX - pad; const top = minY - pad;
+  const width = Math.max(1, maxX - minX + pad * 2);
+  const height = Math.max(1, maxY - minY + pad * 2);
+  const lines = spans.map((seg) => `<line x1="${round2(seg.x1 - left)}" y1="${round2(seg.y1 - top)}" x2="${round2(seg.x2 - left)}" y2="${round2(seg.y2 - top)}" stroke="${BOARD_THREAD_COLOR}" stroke-width="2" stroke-linecap="round" stroke-dasharray="2 6" stroke-opacity="0.45"/>`).join("");
+  const uri = svgImageUri(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${round2(width)} ${round2(height)}" width="${round2(width)}" height="${round2(height)}">${lines}</svg>`);
+  const box: EdgeImageBox = { left, top, width, height, uri };
+  edgeDashImageCache.set(spec, box); return box;
+}
+
 export function RelationsPage(props: {
   onInspect: (entity: any) => void;
   onDelete?: (entity: any) => void;
@@ -100,6 +170,10 @@ export function RelationsPage(props: {
   const spotMotions = new Map<string, () => SpotPoint>();
   /** 拖拽中的卡片与位移；松手前只改显示，松手才写书。 */
   const drag = signal<{ id: string; startX: number; startY: number; dx: number; dy: number; moved: boolean } | null>(null);
+  // 拖动 id 与「已越过阈值」单独成信号：dx/dy 每帧变化只影响被拖卡片的位移，不会让 60 张卡片的
+  // style/cursor/zIndex 绑定跟着每帧重算。
+  const draggingCardId = signal<string>("");
+  const draggingMoved = signal<boolean>(false);
   /** 画布视角（平移与缩放）：只改观察位置不写书稿，按原版持久化到 mosaicViewport 存储。 */
   const viewport = boardViewport;
   const panning = signal(false);
@@ -107,34 +181,65 @@ export function RelationsPage(props: {
   /** 拖完后的松手还会补发一次点击；这一标记只吞掉紧随其后的那一次。 */
   const suppressPress = signal("");
 
-  const entities = () => book()?.mosaic?.entities ?? [];
-  const edges = () => book()?.mosaic?.edges ?? [];
   const chapterTitleOf = (id: string) => (book()?.chapters ?? []).find((chapter: any) => chapter?.id === id)?.title ?? "";
 
-  const drawnIds = () => {
+  // 几何缓存：以当前 book 对象 + 聚焦对象 + 视角为键。仅拖动位置时 book 不变，缓存命中；
+  // 拖动松手写入 mosaic 后 book 换新对象，缓存自然失效重算。
+  let baseBookRef: any = null;
+  let baseFocusKey = "";
+  let baseViewKey = "";
+  let baseValid = false;
+  let baseEntities: any[] = [];
+  let baseEdges: any[] = [];
+  let baseVisibleEntities: any[] = [];
+  let baseVisibleEdges: any[] = [];
+  let baseStored: Map<string, { x: number; y: number }> = new Map();
+  let baseResting: Map<string, { x: number; y: number }> = new Map();
+  const baseGeometry = () => {
+    const current = book();
+    const view = viewKind();
     const focus = focusId();
-    if (focus === "") return new Set(entities().map((row: any) => row?.id));
-    const ids = new Set<string>([focus]);
-    for (const edge of edges()) {
-      if (edge?.retired === true) continue;
-      if (String(edge?.from) === focus) ids.add(String(edge?.to));
-      if (String(edge?.to) === focus) ids.add(String(edge?.from));
+    if (baseValid && baseBookRef === current && baseViewKey === view) {
+      // focus 只在非空时影响可见集合；树形落位只需在 focus 改变时重算。
+      if (baseFocusKey === focus) return { entities: baseEntities, edges: baseEdges, visibleEntities: baseVisibleEntities, visibleEdges: baseVisibleEdges, stored: baseStored, resting: baseResting };
     }
-    return ids;
-  };
-
-  const visibleEntities = () =>
-    entities().filter((entity: any) => {
-      if (!drawnIds().has(entity?.id)) return false;
-      if (viewKind() === "character" && entity?.kind !== "character") return false;
-      if (viewKind() === "card" && entity?.kind === "character") return false;
+    const list = Array.isArray(current?.mosaic?.entities) ? (current!.mosaic.entities as any[]) : [];
+    const edgeList = Array.isArray(current?.mosaic?.edges) ? (current!.mosaic.edges as any[]) : [];
+    const drawn = new Set<string>();
+    if (focus === "") {
+      for (const row of list) drawn.add(row?.id);
+    } else {
+      drawn.add(focus);
+      for (const edge of edgeList) {
+        if (edge?.retired === true) continue;
+        if (String(edge?.from) === focus) drawn.add(String(edge?.to));
+        if (String(edge?.to) === focus) drawn.add(String(edge?.from));
+      }
+    }
+    const visibleE = list.filter((entity: any) => {
+      if (!drawn.has(entity?.id)) return false;
+      if (view === "character" && entity?.kind !== "character") return false;
+      if (view === "card" && entity?.kind === "character") return false;
       return true;
     });
-
-  const visibleEdges = () => {
-    const drawn = new Set(visibleEntities().map((row: any) => row?.id));
-    return edges().filter((edge: any) => edge?.retired !== true && drawn.has(edge?.from) && drawn.has(edge?.to));
+    const shownIds = new Set(visibleE.map((row: any) => row?.id));
+    const visibleEd = edgeList.filter((edge: any) => edge?.retired !== true && shownIds.has(edge?.from) && shownIds.has(edge?.to));
+    const storedAny = boardSpots(list) as Map<string, { x: number; y: number }>;
+    const tree = treeSpots(focus, list, edgeList);
+    const resting = new Map<string, { x: number; y: number }>();
+    for (const entity of list) {
+      const id = String(entity?.id ?? "");
+      const at = (focus !== "" ? tree.get(id) : undefined) ?? storedAny.get(id) ?? { x: 24, y: 24 };
+      resting.set(id, snapToGrid(at.x, at.y));
+    }
+    baseBookRef = current; baseFocusKey = focus; baseViewKey = view; baseValid = true;
+    baseEntities = list; baseEdges = edgeList; baseVisibleEntities = visibleE; baseVisibleEdges = visibleEd; baseStored = storedAny; baseResting = resting;
+    return { entities: list, edges: edgeList, visibleEntities: visibleE, visibleEdges: visibleEd, stored: storedAny, resting };
   };
+  const entities = () => baseGeometry().entities;
+  const edges = () => baseGeometry().edges;
+  const visibleEntities = () => baseGeometry().visibleEntities;
+  const visibleEdges = () => baseGeometry().visibleEdges;
 
   effect(() => {
     const list = visibleEntities().map((card: any) => `${card?.id}:${card?.portrait ?? ""}`).join("|");
@@ -240,39 +345,42 @@ export function RelationsPage(props: {
 
   const visibleList = (): any[] => visibleEntities();
   /** 存储位（没有 layout 的卡分配空位），与聚焦时的树形显示位分开。落位要写回这里。 */
-  const storedSpots = (): Map<string, { x: number; y: number }> => boardSpots(entities()) as Map<string, { x: number; y: number }>;
-  const restingSpots = (): Map<string, { x: number; y: number }> => {
-    const stored = storedSpots();
-    const tree = treeSpots(focusId(), entities(), edges());
-    const out = new Map<string, { x: number; y: number }>();
-    for (const entity of entities()) {
-      const id = String(entity?.id ?? "");
-      const at = (focusId() !== "" ? tree.get(id) : undefined) ?? stored.get(id) ?? { x: 24, y: 24 };
-      out.set(id, snapToGrid(at.x, at.y));
+  const storedSpots = (): Map<string, { x: number; y: number }> => baseGeometry().stored;
+  const restingSpots = (): Map<string, { x: number; y: number }> => baseGeometry().resting;
+  // 拖动几何按 drag 状态缓存：一帧内无论多少卡片/连线读位置，都只做一次让位结算。
+  let dragFrameDrag: any = null;
+  let dragFrameResting: any = null;
+  let dragFrameValue: { landing: { x: number; y: number } | null; positions: Map<string, { x: number; y: number }> } = { landing: null, positions: new Map() };
+  const dragFrame = () => {
+    const live = drag();
+    const resting = restingSpots();
+    if (live === null) {
+      if (dragFrameValue.positions !== resting || dragFrameValue.landing !== null) {
+        dragFrameValue = { landing: null, positions: resting };
+        dragFrameDrag = null;
+        dragFrameResting = resting;
+      }
+      return dragFrameValue;
     }
-    return out;
+    if (dragFrameDrag === live && dragFrameResting === resting) return dragFrameValue;
+    let landing: { x: number; y: number } | null = null;
+    let positions = resting;
+    if (live.moved) {
+      const base = storedSpots().get(live.id) ?? { x: 24, y: 24 };
+      landing = snapToGrid(base.x + live.dx, base.y + live.dy);
+      const shoved = resolveDisplacement({ entities: entities(), claimantId: live.id, landing, resting });
+      positions = new Map(resting);
+      for (const [entityId, point] of shoved) positions.set(entityId, point);
+      const selfBase = shoved.get(live.id) ?? resting.get(live.id) ?? { x: 24, y: 24 };
+      positions.set(live.id, { x: selfBase.x + live.dx, y: selfBase.y + live.dy });
+    }
+    dragFrameDrag = live;
+    dragFrameResting = resting;
+    dragFrameValue = { landing, positions };
+    return dragFrameValue;
   };
-  const landingOf = (): { x: number; y: number } | null => {
-    const live = drag();
-    if (live === null || !live.moved) return null;
-    const base = storedSpots().get(live.id) ?? { x: 24, y: 24 };
-    return snapToGrid(base.x + live.dx, base.y + live.dy);
-  };
-  /** 让位的预览与松手写入共用，保证落点一致。 */
-  const displacedSpots = (): Map<string, { x: number; y: number }> => {
-    const live = drag();
-    const landing = landingOf();
-    if (live === null || landing === null) return new Map();
-    return resolveDisplacement({ entities: entities(), claimantId: live.id, landing, resting: restingSpots() });
-  };
-  const liveSpotOf = (id: string): { x: number; y: number } => {
-    const resting = restingSpots().get(id) ?? { x: 24, y: 24 };
-    const pushed = displacedSpots().get(id);
-    const base = pushed ?? resting;
-    const live = drag();
-    if (live === null || live.id !== id) return base;
-    return { x: base.x + live.dx, y: base.y + live.dy };
-  };
+  const landingOf = (): { x: number; y: number } | null => dragFrame().landing;
+  const liveSpotOf = (id: string): { x: number; y: number } => dragFrame().positions.get(id) ?? { x: 24, y: 24 };
   /** 画面实际绘制的位置：被挤开的卡走短缓动滑向新格，正在拖的卡直接跟手；连线与图钉读同一位置不脱节。 */
   const renderedSpotOf = (id: string): SpotPoint => {
     const motion = spotMotions.get(id);
@@ -294,7 +402,81 @@ export function RelationsPage(props: {
       label: String(e?.truth?.kind ?? "") || "未命名",
     };
   });
-  const edgeSpecs = () => computeEdgeSpecs(rawEdges(), cardBoxes());
+  // 增量边几何：仅当端点移动、或移入/移出的卡片矩形与本边线段相交时才重算该边；
+  // 其余边直接复用上一帧 spec 对象，目标 <Each> 行保持同一引用不重刷、也不重复 JSON 序列化。
+  let edgeIncrementalReady = false;
+  let edgeVisibleKey = "";
+  let edgeLastBoxes = new Map<string, any>();
+  let edgeCache = new Map<string, { sig: string; spec: any; label: string; fromId: string; toId: string }>();
+  let edgeMemoList: any[] = [];
+  const edgeSpecs = (): any[] => {
+    const raw = rawEdges();
+    const boxes = cardBoxes();
+    const boxKey = boxes.map((b: any) => String(b.id)).join("|");
+    if (!edgeIncrementalReady || boxKey !== edgeVisibleKey) {
+      const computed = computeEdgeSpecs(raw, boxes);
+      const map = new Map<string, { sig: string; spec: any; label: string; fromId: string; toId: string }>();
+      for (let i = 0; i < computed.length; i += 1) {
+        const spec = computed[i];
+        map.set(String(spec.key), { sig: JSON.stringify(spec), spec, label: String(raw[i]?.label ?? ""), fromId: String(raw[i]?.fromId ?? ""), toId: String(raw[i]?.toId ?? "") });
+      }
+      edgeCache = map;
+      edgeMemoList = computed;
+      edgeVisibleKey = boxKey;
+      edgeLastBoxes = new Map(boxes.map((b: any) => [String(b.id), b]));
+      edgeIncrementalReady = true;
+      return computed;
+    }
+    const movedIds = new Set<string>();
+    const curBoxes = new Map<string, any>();
+    for (const box of boxes) {
+      const id = String(box.id);
+      curBoxes.set(id, box);
+      const old = edgeLastBoxes.get(id);
+      if (old === undefined || old.x !== box.x || old.y !== box.y) movedIds.add(id);
+    }
+    for (const [id] of edgeLastBoxes) if (!curBoxes.has(id)) movedIds.add(id);
+    const movedOld: any[] = [];
+    const movedNew: any[] = [];
+    for (const id of movedIds) {
+      const a = edgeLastBoxes.get(id); if (a !== undefined) movedOld.push(a);
+      const b = curBoxes.get(id); if (b !== undefined) movedNew.push(b);
+    }
+    const out: any[] = [];
+    let changedAny = false;
+    for (const edge of raw) {
+      const key = String(edge.key);
+      const prev = edgeCache.get(key);
+      let needs = prev === undefined || prev.label !== String(edge.label ?? "") || prev.fromId !== String(edge.fromId ?? "") || prev.toId !== String(edge.toId ?? "");
+      if (!needs && movedIds.size > 0) {
+        if (movedIds.has(String(edge.fromId)) || movedIds.has(String(edge.toId))) {
+          needs = true;
+        } else {
+          for (const b of movedOld) { if (segmentTouchesBox(edge.start, edge.end, b)) { needs = true; break; } }
+          if (!needs) for (const b of movedNew) { if (segmentTouchesBox(edge.start, edge.end, b)) { needs = true; break; } }
+        }
+      }
+      if (needs) {
+        const spec = computeEdgeSpecs([edge], boxes)[0];
+        const sig = JSON.stringify(spec);
+        let stable = spec;
+        if (prev !== undefined && prev.sig === sig) stable = prev.spec;
+        if (prev === undefined || stable !== prev.spec) changedAny = true;
+        edgeCache.set(key, { sig, spec: stable, label: String(edge.label ?? ""), fromId: String(edge.fromId ?? ""), toId: String(edge.toId ?? "") });
+        out.push(stable);
+      } else {
+        out.push(prev!.spec);
+      }
+    }
+    edgeLastBoxes = curBoxes;
+    if (!changedAny && out.length === edgeMemoList.length) {
+      let same = true;
+      for (let i = 0; i < out.length; i += 1) if (out[i] !== edgeMemoList[i]) { same = false; break; }
+      if (same) return edgeMemoList;
+    }
+    edgeMemoList = out;
+    return out;
+  };
   cleanup(flushBoardViewSave);
 
   // 持久化恢复的聚焦对象若已不在当前书里，退回「全部」而不是留下空画布。
@@ -307,11 +489,13 @@ export function RelationsPage(props: {
   effect(() => {
     focusId();
     viewKind();
-    untracked(() => { pickedEdge.set(""); drag.set(null); });
+    untracked(() => { pickedEdge.set(""); drag.set(null); draggingCardId.set(""); draggingMoved.set(false); });
   });
 
   const finishDrag = (id: string, dx: number, dy: number, cancelled: boolean): void => {
     drag.set(null);
+    draggingCardId.set("");
+    draggingMoved.set(false);
     if (cancelled || Math.hypot(dx, dy) <= BOARD_DRAG_THRESHOLD) return;
     suppressPress.set(id);
     const base = storedSpots().get(id) ?? { x: 24, y: 24 };
@@ -339,6 +523,7 @@ export function RelationsPage(props: {
     const dx = (pageX - live.startX) / zoom;
     const dy = (pageY - live.startY) / zoom;
     const moved = live.moved || Math.hypot(dx, dy) * zoom > BOARD_DRAG_THRESHOLD;
+    if (moved && !live.moved) draggingMoved.set(true);
     drag.set({ ...live, dx, dy, moved });
   };
 
@@ -711,35 +896,52 @@ export function RelationsPage(props: {
               }}
             />
           </If>
-          {/* 底层连线与箭头：原生 View 细条与卡片、标签同帧更新，卡片盖在线上遮住两端（原版 .st-mosaic-wires）。 */}
+          {/* 每条边一行：实线与遮挡虚线各合并为一张紧凑 SVG Image，箭头/命中条/标签保持可交互。 */}
           <Each of={edgeSpecs()} key={(s: any) => s.key}>
             {(s: any) => {
-              const wireW = () => (pickedEdge() === s().key ? BOARD_THREAD_PICKED_W : BOARD_THREAD_W);
-              const picked = () => pickedEdge() === s().key;
+              const picked = (): boolean => pickedEdge() === String(s().key);
+              const wire = (): EdgeImageBox | null => wireImageOf(s(), picked());
+              const dash = (): EdgeImageBox | null => dashImageOf(s());
+              const length = (): number => Math.hypot(s().end.x - s().start.x, s().end.y - s().start.y);
+              const angle = (): number => Math.atan2(s().end.y - s().start.y, s().end.x - s().start.x) * 180 / Math.PI;
               return (
                 <>
-                  <Each of={s().wireSegments} key={(w: any) => `${s().key}-w${w.i}`}>
-                    {(w: any) => (
-                      <View
-                        testID={w().i === 0 ? `boardWire-${s().key}` : `boardWire-${s().key}-p${w().i}`}
-                        style={{
-                          position: "absolute",
-                          left: w().x1,
-                          top: w().y1 - wireW() / 2,
-                          width: w().length,
-                          height: wireW(),
-                          backgroundColor: picked() ? BOARD_THREAD_SELECTED_COLOR : BOARD_THREAD_COLOR,
-                          borderRadius: wireW() / 2,
-                          transform: [{ rotate: `${w().angle}deg` }],
-                          transformOrigin: "left center",
-                          pointerEvents: "none",
-                          zIndex: picked() ? 3 : 2,
-                        }}
-                      />
-                    )}
-                  </Each>
-                  <View
+                  <If when={wire() !== null}>
+                    <Image
+                      accessibilityElementsHidden
+                      testID={`boardWire-${s().key}`}
+                      src={wire()!.uri}
+                      style={{
+                        position: "absolute",
+                        left: wire()!.left,
+                        top: wire()!.top,
+                        width: wire()!.width,
+                        height: wire()!.height,
+                        pointerEvents: "none",
+                        zIndex: picked() ? 3 : 2,
+                      }}
+                    />
+                  </If>
+                  <If when={dash() !== null}>
+                    <Image
+                      accessibilityElementsHidden
+                      testID={`boardDash-${s().key}`}
+                      src={dash()!.uri}
+                      style={{
+                        position: "absolute",
+                        left: dash()!.left,
+                        top: dash()!.top,
+                        width: dash()!.width,
+                        height: dash()!.height,
+                        pointerEvents: "none",
+                        zIndex: 10,
+                      }}
+                    />
+                  </If>
+                  <Image
                     testID={`boardArrow-${s().key}`}
+                    accessibilityElementsHidden
+                    src={arrowSrc(picked())}
                     style={{
                       position: "absolute",
                       left: s().arrowX - 10,
@@ -751,8 +953,46 @@ export function RelationsPage(props: {
                       pointerEvents: "none",
                       zIndex: picked() ? 9 : 8,
                     }}
+                  />
+                  <View
+                    testID={`boardEdgeHit-${s().key}`}
+                    role="button"
+                    accessibilityLabel={`关系 ${s().label}`}
+                    onPress={() => pickedEdge.set(String(s().key))}
+                    style={{
+                      position: "absolute",
+                      left: s().start.x,
+                      top: s().start.y - 8,
+                      width: length(),
+                      height: 16,
+                      transform: [{ rotate: `${angle()}deg` }],
+                      transformOrigin: "0px 0px",
+                      zIndex: 4,
+                      cursor: "pointer",
+                    }}
+                  />
+                  <View
+                    testID={`boardEdgeLabel-${s().key}`}
+                    role="button"
+                    accessibilityLabel={`关系 ${s().label}`}
+                    onPress={() => pickedEdge.set(String(s().key))}
+                    style={{
+                      position: "absolute",
+                      left: s().plateLeft,
+                      top: s().plateTop,
+                      width: s().plateW,
+                      height: s().plateH,
+                      borderRadius: 4,
+                      borderWidth: picked() ? 0.5 : 0,
+                      borderColor: ACCENT,
+                      backgroundColor: CANVAS_PLATE_BG,
+                      alignItems: "center",
+                      justifyContent: "center",
+                      cursor: "pointer",
+                      zIndex: 6,
+                    }}
                   >
-                    <Image accessibilityElementsHidden src={arrowSrc(picked())} style={{ width: 20, height: 20, pointerEvents: "none" }} />
+                    <Text style={{ fontSize: 12, lineHeight: 18, fontWeight: 400, color: INK_PRIMARY }}>{s().label}</Text>
                   </View>
                 </>
               );
@@ -763,7 +1003,7 @@ export function RelationsPage(props: {
             {(card: any) => {
               const id = () => String(card().id);
               const spot = () => liveSpotOf(id());
-              const renderPos = createBoardSpotMotion(spot, () => drag()?.id === id());
+              const renderPos = createBoardSpotMotion(spot, () => draggingCardId() === id());
               spotMotions.set(id(), renderPos);
               const photo = () => portraitUris()[id()];
               const hasPhoto = () => {
@@ -771,9 +1011,11 @@ export function RelationsPage(props: {
                 return uri !== undefined && uri !== "";
               };
               const isHovered = () => hoveredCard() === id();
-              const dragging = () => drag()?.id === id() && drag()?.moved === true;
+              const dragging = () => draggingCardId() === id() && draggingMoved();
               const onPanStartCard = (e: PanEvent) => {
                 suppressPress.set("");
+                draggingCardId.set(id());
+                draggingMoved.set(false);
                 drag.set({ id: id(), startX: e.origin.x, startY: e.origin.y, dx: 0, dy: 0, moved: false });
               };
               const onPanEndCard = (e: PanEvent) => {
@@ -871,81 +1113,6 @@ export function RelationsPage(props: {
                   </View>
 
                 </View>
-              );
-            }}
-          </Each>
-
-          {/* 穿第三卡遮挡段的虚线层：短划小 View 画在卡片上方，opacity 与短划节奏按原版 2 6 / 0.45。 */}
-          <Each of={hiddenDashBars(edgeSpecs())} key={(bar: any) => bar.key}>
-            {(bar: any) => (
-              <View
-                testID={`boardDash-${bar().key}`}
-                style={{
-                  position: "absolute",
-                  left: bar().cx - bar().length / 2,
-                  top: bar().cy - BOARD_THREAD_W / 2,
-                  width: bar().length,
-                  height: BOARD_THREAD_W,
-                  borderRadius: BOARD_THREAD_W / 2,
-                  backgroundColor: BOARD_THREAD_COLOR,
-                  opacity: 0.45,
-                  transform: [{ rotate: `${bar().angle}deg` }],
-                  transformOrigin: "center center",
-                  pointerEvents: "none",
-                  zIndex: 10,
-                }}
-              />
-            )}
-          </Each>
-
-          <Each of={edgeSpecs()} key={(s: any) => s.key}>
-            {(s: any) => {
-              const length = () => Math.hypot(s().end.x - s().start.x, s().end.y - s().start.y);
-              const angle = () => Math.atan2(s().end.y - s().start.y, s().end.x - s().start.x) * 180 / Math.PI;
-              const picked = () => pickedEdge() === String(s().key);
-              return (
-                <>
-                  <View
-                    testID={`boardEdgeHit-${s().key}`}
-                    role="button"
-                    accessibilityLabel={`关系 ${s().label}`}
-                    onPress={() => pickedEdge.set(String(s().key))}
-                    style={{
-                      position: "absolute",
-                      left: s().start.x,
-                      top: s().start.y - 8,
-                      width: length(),
-                      height: 16,
-                      transform: [{ rotate: `${angle()}deg` }],
-                      transformOrigin: "0px 0px",
-                      zIndex: 4,
-                      cursor: "pointer",
-                    }}
-                  />
-                  <View
-                    testID={`boardEdgeLabel-${s().key}`}
-                    role="button"
-                    accessibilityLabel={`关系 ${s().label}`}
-                    onPress={() => pickedEdge.set(String(s().key))}
-                    style={{
-                      position: "absolute",
-                      left: s().plateLeft,
-                      top: s().plateTop,
-                      width: s().plateW,
-                      height: s().plateH,
-                      borderRadius: 4,
-                      borderWidth: picked() ? 0.5 : 0,
-                      borderColor: ACCENT,
-                      backgroundColor: CANVAS_PLATE_BG,
-                      alignItems: "center",
-                      justifyContent: "center",
-                      cursor: "pointer",
-                      zIndex: 6,
-                    }}
-                  >
-                    <Text style={{ fontSize: 12, lineHeight: 18, fontWeight: 400, color: INK_PRIMARY }}>{s().label}</Text>
-                  </View>
-                </>
               );
             }}
           </Each>

@@ -58,6 +58,8 @@ export function parseCodeTypography(rawSource) {
  */
 export function splitNodeTextBody(rawSource) {
   const raw = String(rawSource ?? '')
+  // No `---` marker can never be a typography frontmatter block; skip scanning/splitting the text.
+  if (raw.indexOf('---') === -1) return { frontmatter: '', body: raw }
   const fm = parseCodeTypography(raw).frontmatter
   if (fm === '') return { frontmatter: '', body: raw }
   const idx = raw.indexOf(fm)

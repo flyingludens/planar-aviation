@@ -6,9 +6,8 @@
  * matches. Two implementations that "should" agree is exactly the kind of agreement that silently
  * stops holding, so there is one implementation and both sides import it.
  *
- * Why not `crypto.subtle`: it lives in the browser only, it is async, and an await in the middle
- * of "apply this proposal" made the write order depend on a thread-pool round trip. A synchronous
- * pure-JS digest keeps that path in one tick, which is what the save/flush ordering relies on.
+ * 运行时提供同步 `crypto.createHash` 时优先用它（原生实现，大文本快两个数量级以上）；
+ * 浏览器只有异步 `crypto.subtle`，这里保留纯 JS 同步实现作为回退，保证写入顺序仍在同一个 tick 里完成。
  *
  * The algorithm is the FIPS 180-4 SHA-256: pad to a 64-byte boundary with a 0x80 byte and the
  * length in bits, then run 64 rounds of the standard compression function.
@@ -50,8 +49,8 @@ function utf8Bytes(text) {
  * `text` goes through `String()` first: the callers hash whatever a chapter or a file held, and a
  * missing value hashes as the empty string rather than throwing on a half-built book.
  */
-export function hashText(text) {
-  const input = utf8Bytes(text === undefined || text === null ? '' : String(text))
+function pureHashText(value) {
+  const input = utf8Bytes(value)
   // Pad: 0x80, zeros, then the message length in bits as a big-endian 64-bit integer.
   const bits = input.length * 8
   // ceil((len + 1 marker byte + 8 length bytes) / 64) blocks. A length of 55 fills a block
@@ -100,4 +99,17 @@ export function hashText(text) {
     h[7] = (h[7] + hh) >>> 0
   }
   return h.map((word) => word.toString(16).padStart(8, '0')).join('')
+}
+
+/**
+ * 运行时带原生 crypto.createHash 时直接走原生 SHA-256（NSH 桌面端），输出与纯 JS 实现逐位一致；
+ * 只有浏览器等没有同步 createHash 的环境才退回纯 JS 实现。
+ */
+export function hashText(text) {
+  const value = text === undefined || text === null ? '' : String(text)
+  const runtime = typeof globalThis !== 'undefined' ? globalThis.crypto : undefined
+  if (runtime !== undefined && runtime !== null && typeof runtime.createHash === 'function') {
+    return runtime.createHash('sha256').update(value).digest('hex')
+  }
+  return pureHashText(value)
 }

@@ -4,7 +4,7 @@ import {
   createDirExclusive, ensureDir, listDir, modifiedTime, pathExists, readTextFile,
   removePath, renamePath, serializeByKey, writeTextFile, writeFileAtomic,
 } from './io.js'
-import { createEmptyBook, normalizeBook } from './model.js'
+import { createEmptyBook, normalizeBook, summarizeBookForShelf } from './model.js'
 import { hashText } from './hash.js'
 
 const str = (v) => (typeof v === 'string' ? v : '')
@@ -111,18 +111,22 @@ function assertInside(dir, target) {
  * when they drift the editor renders one while the file holds the other — which is exactly how
  * keystrokes were being lost. Readers that need the flat list compute it.
  */
-export function serializeBook(book) {
-  // Accept either an already-normalized book or a raw one; normalizing twice is wasted work and
-  // would quietly re-run id de-duplication.
-  const normalized = Array.isArray(book.chapters) && Array.isArray(book.nodes) ? book : normalizeBook(book)
-  // `chapters` is derived; `mosaic` and `notes` and snapshots each have their own files or directories.
+function bookPayloadOf(normalized) {
+  // `chapters` is derived; `mosaic`, `notes` and snapshots each have their own files or directories.
   // They are excluded here so book.json is only ever the manuscript manifest — one fact, one place.
   const { chapters, mosaic, notes, snapshots, ...rest } = normalized
   void chapters
   void mosaic
   void notes
   void snapshots
-  return JSON.stringify(rest, null, 2)
+  return rest
+}
+
+export function serializeBook(book) {
+  // Accept either an already-normalized book or a raw one; normalizing twice is wasted work and
+  // would quietly re-run id de-duplication.
+  const normalized = Array.isArray(book.chapters) && Array.isArray(book.nodes) ? book : normalizeBook(book)
+  return JSON.stringify(bookPayloadOf(normalized), null, 2)
 }
 
 // Token for a manuscript that does not exist yet. A save carrying it is only accepted
@@ -548,10 +552,6 @@ export async function writeContextOverrides(library, options = {}) {
 }
 
 /** Whether two boards say the same thing, so a save can skip writing one that did not change. */
-function sameMosaic(a, b) {
-  return JSON.stringify(normalizeBook({ mosaic: a }).mosaic) === JSON.stringify(normalizeBook({ mosaic: b }).mosaic)
-}
-
 /**
  * Save a whole book. expectedToken is the token readBook returned with the state the caller
  * edited; when given, a changed file refuses the write instead of overwriting another
@@ -579,60 +579,123 @@ export function writeBook(library, book, options = {}) {
   return serializeByKey(file, () => writeBookLocked(library, book, expectedToken, folder, { expectedBoardToken }))
 }
 
+/**
+ * Saved manifests' compact canonical form, keyed by manifest path + content token (the SHA-256
+ * of the exact bytes on disk). A changed file has a different token, so an entry cannot go stale;
+ * steady-state saves can compare against it without parsing and re-minifying the old manuscript.
+ */
+const canonicalManifestCache = new Map()
+const CANONICAL_MANIFEST_CACHE_LIMIT = 64
+function rememberManifestEntry(file, token, entry) {
+  const key = `${file}\u0000${token}`
+  canonicalManifestCache.delete(key)
+  canonicalManifestCache.set(key, entry)
+  while (canonicalManifestCache.size > CANONICAL_MANIFEST_CACHE_LIMIT) {
+    const oldest = canonicalManifestCache.keys().next().value
+    if (oldest === undefined) break
+    canonicalManifestCache.delete(oldest)
+  }
+}
+const canonicalBoardCache = new Map()
+function boardEntryOf(raw, token) {
+  const cached = canonicalBoardCache.get(token)
+  if (cached !== undefined) return cached
+  let board
+  try { board = normalizeBook({ mosaic: JSON.parse(raw).mosaic }).mosaic } catch { return null }
+  const entry = { canonical: JSON.stringify(board), board }
+  canonicalBoardCache.set(token, entry)
+  while (canonicalBoardCache.size > CANONICAL_MANIFEST_CACHE_LIMIT) {
+    const oldest = canonicalBoardCache.keys().next().value
+    if (oldest === undefined) break
+    canonicalBoardCache.delete(oldest)
+  }
+  return entry
+}
+function manifestEntryOf(file, token, raw) {
+  const key = `${file}\u0000${token}`
+  const cached = canonicalManifestCache.get(key)
+  if (cached !== undefined) return cached
+  let parsed
+  try { parsed = JSON.parse(raw) } catch { return null }
+  if (parsed === null || typeof parsed !== 'object') return null
+  const rawNotes = Array.isArray(parsed.notes) ? parsed.notes : []
+  const entry = {
+    canonical: JSON.stringify({ ...parsed, mosaic: undefined }),
+    pretty: null,
+    notes: rawNotes.length === 0 ? [] : normalizeBook({ notes: rawNotes }).notes,
+  }
+  rememberManifestEntry(file, token, entry)
+  return entry
+}
+
 async function writeBookLocked(library, book, expectedToken, folder, options) {
   const { expectedBoardToken } = options
   const dir = bookDir(library, folder)
   const normalized = normalizeBook(book)
   const file = bookPath(library, folder)
   assertInside(dir, file)
-  if (expectedToken !== undefined && expectedToken !== null && expectedToken !== await currentToken(library, folder)) {
+  const boardFile = mosaicPath(library, folder)
+  const notesFile = notesPath(library, folder)
+  assertInside(dir, notesFile)
+  // Read the three files the save compares against concurrently under the same per-book queue;
+  // the manifest bytes feed the token check, the change comparison and (when unchanged) the token.
+  const [existingRaw, existingBoardRaw, existingNotesText] = await Promise.all([
+    readTextFile(file), readTextFile(boardFile), readTextFile(notesFile),
+  ])
+  const existingToken = existingRaw === undefined ? NO_BOOK_TOKEN : hashText(existingRaw)
+  if (expectedToken !== undefined && expectedToken !== null && expectedToken !== existingToken) {
     throw staleBook('manuscript')
   }
   // What is on disk now, to decide whether the prose half needs writing at all. A missing file
-  // answers `undefined` (the io layer's word for it, not `null`), and `undefined` never equals a
-  // serialized book, so a first save still writes.
-  const existingRaw = await readTextFile(file)
-  const existing = existingRaw === undefined ? null : (() => {
-    try { return JSON.parse(existingRaw) } catch { return null }
-  })()
-  const text = serializeBook(normalized)
-  const proseChanged = existing === null
-    || JSON.stringify({ ...existing, mosaic: undefined }) !== JSON.stringify({ ...JSON.parse(text), mosaic: undefined })
+  // answers `null` (nothing to compare), and a missing manifest always gets written.
+  const existingEntry = existingRaw === undefined ? null : manifestEntryOf(file, existingToken, existingRaw)
+  const payload = bookPayloadOf(normalized)
+  // Serialize once. For a manifest this app wrote, the cache keeps the exact pretty text that
+  // was written; byte comparison against it is the change check (token equality already proves
+  // the bytes on disk are those cached text). Only a legacy/hand-formatted file without cached
+  // pretty text falls back to the compact canonical comparison.
+  const text = JSON.stringify(payload, null, 2)
+  const proseChanged = existingEntry === null
+    ? true
+    : existingEntry.pretty !== null
+      ? text !== existingEntry.pretty
+      : JSON.stringify(payload) !== existingEntry.canonical
   // The board is compared against mosaic.json — the file it lives in — not against a `mosaic` field
   // in book.json. That field only exists on books written before the split, so the old test made
   // `boardChanged` true on every save and rewrote the board on every keystroke of prose.
-  const existingBoardRaw = await readTextFile(mosaicPath(library, folder))
-  let existingBoard
-  if (existingBoardRaw !== undefined) {
-    try { existingBoard = normalizeBook({ mosaic: JSON.parse(existingBoardRaw).mosaic }).mosaic } catch { existingBoard = undefined }
-  }
-  const boardChanged = existingBoard === undefined || !sameMosaic(existingBoard, normalized.mosaic)
+  const diskBoardToken = existingBoardRaw === undefined ? NO_BOOK_TOKEN : hashText(existingBoardRaw)
+  const existingBoardEntry = existingBoardRaw === undefined ? null : boardEntryOf(existingBoardRaw, diskBoardToken)
+  const boardChanged = existingBoardEntry === null
+    || existingBoardEntry.canonical !== JSON.stringify(normalized.mosaic)
   // A board the caller read before someone else wrote it is not the caller's to overwrite. Prose
   // still goes out: it is a different file and the writer typed it.
-  const boardStale = boardChanged && existingBoard !== undefined
+  const boardStale = boardChanged && existingBoardEntry !== null
     && expectedBoardToken !== undefined && expectedBoardToken !== null
-    && expectedBoardToken !== hashText(existingBoardRaw)
-  const notesFile = notesPath(library, folder)
-  assertInside(dir, notesFile)
-  const existingNotesText = await readTextFile(notesFile)
+    && expectedBoardToken !== diskBoardToken
+
   const existingNotes = parseNotes(existingNotesText)
-    ?? normalizeBook({ notes: Array.isArray(existing?.notes) ? existing.notes : [] }).notes
+    ?? (existingEntry === null ? [] : existingEntry.notes)
   if (!Array.isArray(book.notes)) normalized.notes = existingNotes
   const notesChanged = JSON.stringify(normalized.notes) !== JSON.stringify(existingNotes)
   // A legacy book carried its notes inside book.json. The first save after this split writes them
   // to notes.json even when the text itself did not change.
   const writeNotesFile = notesChanged
     || (existingNotesText === undefined && (normalized.notes.length > 0 || existingNotes.length > 0))
+  let nextToken = existingToken
   if (proseChanged) {
     // Only book.json is written. Markdown mirrors are derived output rendered on demand; legacy
     // chapters/*.md and manuscript.md files already on disk are left untouched.
     await writeFileAtomic(file, text)
+    nextToken = hashText(text)
+    rememberManifestEntry(file, nextToken, { pretty: text, notes: [] })
   }
   // A book written before the split carries the board inline and has no mosaic.json yet, which the
   // comparison above already answers as "changed" — the first save moves it out.
-  let boardToken = existingBoardRaw === undefined ? NO_BOOK_TOKEN : hashText(existingBoardRaw)
+  let boardToken = diskBoardToken
   if (boardChanged && !boardStale) {
-    boardToken = (await writeMosaic(library, { mosaic: normalized.mosaic, folder })).token
+    const writtenBoard = await writeMosaic(library, { mosaic: normalized.mosaic, folder })
+    boardToken = writtenBoard.token
+    canonicalBoardCache.set(boardToken, { canonical: JSON.stringify(normalized.mosaic), board: normalized.mosaic })
   }
   if (writeNotesFile) {
     await writeFileAtomic(notesFile, JSON.stringify({ schemaVersion: 1, notes: normalized.notes }, null, 2))
@@ -642,7 +705,7 @@ async function writeBookLocked(library, book, expectedToken, folder, options) {
   return {
     savedAt: Date.now(),
     // The token commits to the manuscript bytes, which is what a later prose save must match.
-    token: proseChanged ? hashText(text) : hashText(existingRaw ?? text),
+    token: nextToken,
     // And the board's own, for the same reason. When the board half was skipped, this is the token
     // of the board that is on disk, and `boardStale` says the caller's copy is not it.
     boardToken,
@@ -650,7 +713,7 @@ async function writeBookLocked(library, book, expectedToken, folder, options) {
     // The normalized book that was written. Callers hand it back with the token so the panel
     // can adopt what is actually on disk: fields the normalizer repaired, dropped, or filled
     // in are otherwise invisible until the next read.
-    book: boardStale ? { ...normalized, mosaic: existingBoard } : normalized,
+    book: boardStale ? { ...normalized, mosaic: existingBoardEntry.board } : normalized,
   }
 }
 
@@ -718,39 +781,39 @@ export async function listBooks(library) {
   // No library directory yet: an empty shelf, not an error.
   const entries = await listDir(root) ?? []
 
-  const books = []
-  for (const entry of entries) {
-    if (!entry.isDirectory()) continue
+  // Read and summarize every candidate book concurrently. The summary walk counts leaves and
+  // non-empty prose without cloning the whole tree; each manifest is still parsed (broken JSON
+  // is skipped, as before) and its mtime is read in parallel with the file bytes.
+  const rows = await Promise.all(entries.filter((entry) => entry.isDirectory()).map(async (entry) => {
     const manifest = join(root, entry.name, 'book.json')
     // A directory without book.json is not a book, it is someone else's folder.
-    const text = await readTextFile(manifest)
-    if (text === undefined) continue
+    const [text, mtime] = await Promise.all([readTextFile(manifest), modifiedTime(manifest)])
+    if (text === undefined) return null
     let raw
     try { raw = JSON.parse(text) } catch {
       // A hand-broken book is not listed; opening it is what repairs it (readBook backs it up).
-      continue
+      return null
     }
-    const book = normalizeBook(raw)
-    // Listing is a pure read: a legacy book missing its id is normalized in memory only; readBook
+    const summary = summarizeBookForShelf(raw)
+    // Listing is a pure read: a legacy book missing its id is summarized in memory only; readBook
     // persists the minted id once when the book is actually opened.
     // "Written" now means the leaf has text: there are no per-paragraph statuses to count.
-    const finals = book.chapters.filter((c) => (c.text ?? '') !== '').length
-    const total = book.chapters.length
-    books.push({
+    return {
       // The book's own id, so a caller can remember it across a rename. `folder` stays because
       // every route addresses a book by the folder it sits in; the two answer different
       // questions and neither replaces the other. `chapters` and `total` carry the same number
       // because the shelf reads both names.
-      id: book.id,
+      id: summary.id,
       folder: entry.name,
-      title: book.title || entry.name,
+      title: summary.title || entry.name,
       absolutePath: join(root, entry.name),
-      chapters: total,
-      finals,
-      total,
-      updatedAt: await modifiedTime(manifest) ?? 0,
-    })
-  }
+      chapters: summary.total,
+      finals: summary.finals,
+      total: summary.total,
+      updatedAt: mtime ?? 0,
+    }
+  }))
+  const books = rows.filter((row) => row !== null)
   books.sort((a, b) => b.updatedAt - a.updatedAt)
   return books
 }

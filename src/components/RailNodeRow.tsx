@@ -7,7 +7,7 @@ import { Input } from "nsh/base";
 import { FdListRow } from "fang-material-style-nsh";
 import { selectNode } from "../store/ui";
 import { saveNow } from "../store/save";
-import { currentChapter, selectedNodeId } from "../store/book";
+import { chapterId, selectedNodeId } from "../store/book";
 import { RailRowActions } from "./RailRowActions";
 import { glyphUri, GLYPH_CHEVRON_DOWN } from "./chrome-glyphs";
 import { RAIL_FOLD_EASE, RAIL_FOLD_MS } from "./rail-motion";
@@ -115,11 +115,11 @@ export function RailNodeRow(props: RailNodeRowProps): JSX.Element {
     });
   });
 
+  // 高亮只取决于选中的节点/章节 id；不读整本 book()，这样正文每敲一个字都不会让每一行
+  // 重新判断一次自己是否当前行。
   const isCurrent = (): boolean => {
     const sel = selectedNodeId();
-    const activeId = sel === "" || sel === null || sel === undefined
-      ? String(currentChapter()?.id ?? "")
-      : String(sel);
+    const activeId = sel === "" || sel === null || sel === undefined ? chapterId() : String(sel);
     return id === activeId;
   };
   const isEditing = (): boolean => props.editingId() === id;
